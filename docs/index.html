@@ -38,6 +38,12 @@
   .pill.live::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px;animation:blink 1.4s infinite}
   @keyframes blink{50%{opacity:.25}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.wb-sum{font-size:14px;color:var(--text);background:var(--surface-2);border-radius:8px;padding:10px 12px;margin:8px 0}
+  .wb-sum b{font-variant-numeric:tabular-nums}
+  .simrow{display:flex;flex-wrap:wrap;gap:8px}
+  .sim{background:var(--surface-2);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
+  .sim b{color:var(--text);font-weight:600}
+  .scroll{overflow-x:auto}
   .up{color:var(--up)} .down{color:var(--down)}
   .sig{min-width:330px}
   .sig .score{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
@@ -90,6 +96,26 @@
       <div class="note" id="sOdds" style="margin-top:10px;color:var(--text-2)"></div>
     </div>
   </header>
+
+  <!-- 今天買還是等 -->
+  <div class="card" style="margin-bottom:12px">
+    <h2>今天買，還是再等幾天？</h2>
+    <div class="sub" id="wbSub"></div>
+    <div class="wb-sum" id="wbSum"></div>
+    <div class="grid2" style="margin-top:6px">
+      <div>
+        <div class="sub" style="margin-bottom:4px">如果今天不買，之後會怎樣（相似日子的歷史統計）</div>
+        <div class="scroll"><table id="wbTbl"></table></div>
+      </div>
+      <div>
+        <div class="sub" style="margin-bottom:4px">掛單參考：掛這個價格，幾天內成交的機率</div>
+        <div class="scroll"><table id="wbLv"></table></div>
+      </div>
+    </div>
+    <div class="sub" style="margin:12px 0 4px">最近的相似日子，之後 20 天的表現</div>
+    <div class="simrow" id="wbSim"></div>
+    <div class="note" id="wbNote"></div>
+  </div>
 
   <!-- 今日分時 -->
   <div class="card" style="margin-bottom:12px">
@@ -234,6 +260,21 @@ function buttons(el, list, onPick, initial){
   const dates = D.dates, N = dates.length, O = D.ohlc, I = D.ind;
   if(D.meta.mock) $('banner').innerHTML = '<div class="banner">⚠ 示範模式：目前顯示的是<b>模擬資料</b>，用來確認畫面和計算流程，數字不是真的 0050 行情。部署後跑 <code>python -m fetch.build</code> 就會換成真實資料。</div>';
 
+
+  // ---------- 今天買還是等 ----------
+  if(D.wait){
+    const W=D.wait, R=W.rows, B=W.base;
+    $('wbSub').textContent = `以 ${W.date} 收盤 ${fmt(W.close)}（${sgn(W.ret,2)}%）為基準。歷史上跟今天相似的日子：${W.label}，共 ${fmt(W.n,0)} 天`;
+    const r5=R.find(r=>r.h===5)||{}, r20=R.find(r=>r.h===20)||{};
+    $('wbSum').innerHTML = r5.n ? `相似的日子裡，<b>5 天內</b>買到比今天低的價格的機率是 <b>${fmt(r5.p_any,0)}%</b>，但最低點的中位數只低 <b>${fmt(Math.abs(r5.med_low),1)}%</b>；如果<b>等 20 天</b>再買，有 <b>${fmt(r20.p_higher,0)}%</b> 的機率比今天貴（平均 ${sgn(r20.avg_wait,1)}%）。` : '相似的歷史樣本不足。';
+    $('wbTbl').innerHTML = '<tr><th>等幾天</th><th>期間出現更低價</th><th>低 2% 以上</th><th>低 5% 以上</th><th>最低點中位數</th><th>到期再買比今天貴</th><th>平均差</th></tr>' +
+      R.map((r,i)=>`<tr><td>${r.h} 天</td><td>${fmt(r.p_any,0)}%</td><td>${fmt(r.p2,0)}%</td><td>${fmt(r.p5,0)}%</td><td>${fmt(r.med_low,1)}%</td><td>${fmt(r.p_higher,0)}%</td><td class="${cls(r.avg_wait)}">${sgn(r.avg_wait,1)}%</td></tr>`
+        + (B[i]&&B[i].n?`<tr style="color:var(--text-3);font-size:12px"><td>所有日子</td><td>${fmt(B[i].p_any,0)}%</td><td>${fmt(B[i].p2,0)}%</td><td>${fmt(B[i].p5,0)}%</td><td>${fmt(B[i].med_low,1)}%</td><td>${fmt(B[i].p_higher,0)}%</td><td>${sgn(B[i].avg_wait,1)}%</td></tr>`:'')).join('');
+    $('wbLv').innerHTML = '<tr><th>掛單價</th><th>比今天低</th><th>5 天內成交</th><th>10 天內</th><th>20 天內</th></tr>' +
+      W.levels.map(x=>`<tr><td><b>${fmt(x.price)}</b></td><td>${x.pct}%</td><td>${fmt(x.fill5,0)}%</td><td>${fmt(x.fill10,0)}%</td><td>${fmt(x.fill20,0)}%</td></tr>`).join('');
+    $('wbSim').innerHTML = W.similar.length ? W.similar.map(x=>`<div class="sim">${x.date}　當天 ${sgn(x.ret,1)}%<br>之後最低 <b class="${cls(x.min20)}">${sgn(x.min20,1)}%</b>　20 天後 <b class="${cls(x.r20)}">${x.r20==null?'—':sgn(x.r20,1)+'%'}</b></div>`).join('') : '<span class="sub">沒有相似的日子</span>';
+    $('wbNote').textContent = '「期間出現更低價」用的是每天的最低價，實際上很難剛好買在最低點；「到期再買」用的是第 N 天的收盤價。這些是過去的統計，不代表未來，也不構成投資建議。';
+  }
   // ---------- 報價 ----------
   const q = D.quote;
   $('qdate').textContent = q.date + ' 收盤';
