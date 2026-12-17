@@ -1,0 +1,82 @@
+{
+  "etf": "0050",
+  "intraday_api": "",
+  "start_date": "2016-01-01",
+  "splits": [
+    {
+      "date": "2025-06-18",
+      "ratio": 4,
+      "note": "0050 一拆四，2025-06-18 恢復交易"
+    }
+  ],
+  "forward_pe_top_n": 5,
+  "holdings": {
+    "date": "2026-11-11",
+    "source": "元大投信公告（經 pocket.tw / findbillion 轉載）。每季換股後（3/6/9/12 月第三個星期五）請更新這裡。",
+    "items": [
+      {
+        "code": "2330",
+        "name": "台積電",
+        "weight": 58.7
+      },
+      {
+        "code": "2454",
+        "name": "聯發科",
+        "weight": 5.88
+      },
+      {
+        "code": "2317",
+        "name": "鴻海",
+        "weight": 2.96
+      },
+      {
+        "code": "2308",
+        "name": "台達電",
+        "weight": 2.51
+      },
+      {
+        "code": "3711",
+        "name": "日月光投控",
+        "weight": 2.05
+      },
+      {
+        "code": "1303",
+        "name": "南亞",
+        "weight": 1.55
+      },
+      {
+        "code": "2881",
+        "name": "富邦金",
+        "weight": 1.33
+      },
+      {
+        "code": "2891",
+        "name": "中信金",
+        "weight": 1.32
+      },
+      {
+        "code": "2383",
+        "name": "台光電",
+        "weight": 1.31
+      },
+      {
+        "code": "2303",
+        "name": "聯電",
+        "weight": 1.22
+      }
+    ]
+  },
+  "signal_weights": {
+    "valuation": 0.3,
+    "sentiment": 0.2,
+    "technical": 0.2,
+    "chips": 0.15,
+    "trend": 0.15
+  },
+  "forecast": {
+    "horizon": 20,
+    "lookback_days": 750,
+    "paths": 4000,
+    "block": 5
+  }
+}
