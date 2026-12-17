@@ -1,6 +1,6 @@
 {
   "etf": "0050",
-  "intraday_api": "",
+  "intraday_api": "https://tw0050-intraday.dick6688.workers.dev",
   "start_date": "2016-01-01",
   "splits": [
     {
