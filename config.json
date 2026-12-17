@@ -67,12 +67,8 @@
     ]
   },
   "signal_weights": {
-    "pullback": 0.25,
-    "oversold": 0.2,
-    "panic": 0.2,
-    "valuation": 0.15,
-    "stabilize": 0.1,
-    "chips": 0.1
+    "panic": 0.6,
+    "valuation": 0.4
   },
   "forecast": {
     "horizon": 20,
