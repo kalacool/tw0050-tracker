@@ -142,65 +142,97 @@ def forecast(close: pd.Series, horizon=20, lookback=750, paths=4000, block=5, se
     }
 
 
-# ---------- 買進訊號（長期持有：現在是不是相對低點？） ----------
-def signal(df: pd.DataFrame, weights: dict) -> pd.DataFrame:
-    """每個子分數 0–100，越高代表「現在越可能是近期相對低點、之後不太會買到更低」。
-    df 需含 close, low, high, ma5, ma60, ma240, pctb, rsi, pe, vix, fg(可缺), chips5(可缺)。"""
-    s = pd.DataFrame(index=df.index)
-    # 回檔深度：距離一年高點跌了多少，跟歷史比的百分位（跌越深分數越高）
-    dd = df["close"] / df["high"].rolling(250, min_periods=60).max() - 1
-    s["pullback"] = 100 - rolling_pct(dd, 1250, 250)
-    # 技術超賣：布林位置、RSI、季線乖離
-    bb = (1 - df["pctb"].clip(0, 1)) * 100
-    rs = ((70 - df["rsi"]) / 40).clip(0, 1) * 100
-    b60 = 100 - rolling_pct(df["close"] / df["ma60"] - 1, 1250, 250)
-    s["oversold"] = (bb + rs + b60) / 3
-    # 恐慌：VIX 越高、Fear & Greed 越低 → 分數越高（恐慌時通常接近低點）
-    vix_pct = rolling_pct(df["vix"], 250, 120)
-    if "fg" in df and df["fg"].notna().any():
-        s["panic"] = np.where(df["fg"].notna(), 0.5 * vix_pct + 0.5 * (100 - df["fg"]), vix_pct)
-    else:
-        s["panic"] = vix_pct
-    # 評價：本益比在歷史越低越高分
-    s["valuation"] = 100 - rolling_pct(df["pe"], 1250, 250)
-    # 止跌跡象：避免接刀。站回 5 日線、RSI 比 3 天前高、KD 不再下彎，各 1/3
-    st = ((df["close"] > df["ma5"]).astype(float) + (df["rsi"].diff(3) > 0).astype(float)
-          + (df["ma5"].diff(2) > 0).astype(float)) / 3 * 100
-    s["stabilize"] = st.where(df["ma5"].notna())
-    # 籌碼：外資＋投信近 5 日買超的百分位
-    s["chips"] = rolling_pct(df["chips5"], 250, 120) if "chips5" in df else np.nan
+# ---------- 台股恐慌指數（仿 ToAlpha 公開的方法） ----------
+def tw_fear(dates: pd.Series, tx: pd.DataFrame | None, mm: pd.DataFrame | None, window=1250, minp=250):
+    """每個指標跟過去 5 年比百分位（方向統一成越高越恐慌），取平均；至少要 2 個指標。
+    指標：加權指數 20 日年化波動率、距一年高點跌幅、大盤融資維持率（越低越恐慌）。"""
+    comp = pd.DataFrame(index=dates.index)
+    if tx is not None and not tx.empty:
+        t = tx.drop_duplicates("date").set_index("date").sort_index()
+        lr = np.log(t["close"]).diff()
+        vol = lr.rolling(20).std() * np.sqrt(250) * 100
+        dd = (t["close"] / t["high"].rolling(250, min_periods=60).max() - 1) * 100
+        comp["vol"] = dates.map(vol).astype(float)
+        comp["dd"] = dates.map(dd).astype(float)
+    if mm is not None and not mm.empty:
+        m = mm.drop_duplicates("date").set_index("date")["value"].sort_index()
+        comp["mm"] = dates.map(m.reindex(m.index.union(dates)).ffill(limit=5)).astype(float)
+    raw = comp.copy()
+    pct = pd.DataFrame(index=dates.index)
+    if "vol" in comp: pct["vol"] = rolling_pct(comp["vol"], window, minp)
+    if "dd" in comp: pct["dd"] = 100 - rolling_pct(comp["dd"], window, minp)     # 跌越深越恐慌
+    if "mm" in comp: pct["mm"] = 100 - rolling_pct(comp["mm"], window, minp)     # 維持率越低越恐慌
+    n_ok = pct.notna().sum(1)
+    score = pct.mean(1).where(n_ok >= 2)
+    return score, pct, raw
 
+
+def fear_label(v):
+    if v is None or not np.isfinite(v):
+        return "資料不足"
+    return "極度恐慌" if v >= 80 else "恐慌" if v >= 60 else "中性" if v >= 40 else "樂觀" if v >= 20 else "極度樂觀"
+
+
+# ---------- 加碼時機指數（長期持有） ----------
+def signal(df: pd.DataFrame, weights: dict) -> pd.DataFrame:
+    """用 0050 十年資料校準：恐慌與評價最能幫長期投資人買到相對低成本；技術超賣、跌深單獨看沒有幫助。
+    panic   = 美股 VIX 的 5 年百分位、台股恐慌指數（缺時改用 0050 自身 20 日波動率百分位）的平均
+    valuation = 100 − 本益比 5 年百分位
+    df 需含 close, vix, pe, tw_fear(可缺)。"""
+    s = pd.DataFrame(index=df.index)
+    vix_p = rolling_pct(df["vix"], 1250, 250)
+    vol20 = np.log(df["close"]).diff().rolling(20).std() * np.sqrt(250)
+    tw = df["tw_fear"] if "tw_fear" in df else pd.Series(np.nan, index=df.index)
+    tw = tw.where(tw.notna(), rolling_pct(vol20, 1250, 250))
+    s["panic"] = pd.concat([vix_p, tw], axis=1).mean(1)
+    s["valuation"] = 100 - rolling_pct(df["pe"], 1250, 250)
     keys = list(weights)
     W = np.array([weights[k] for k in keys])
     V = s.reindex(columns=keys).to_numpy(dtype=float)
     ok = np.isfinite(V)
     wsum = (ok * W).sum(1)
-    score = np.where(wsum >= 0.6, np.nansum(np.where(ok, V, 0) * W, 1) / np.where(wsum > 0, wsum, 1), np.nan)
-    s["score"] = score
+    s["score"] = np.where(wsum >= 0.6, np.nansum(np.where(ok, V, 0) * W, 1) / np.where(wsum > 0, wsum, 1), np.nan)
     return s
 
 
-def signal_backtest(close: pd.Series, low: pd.Series, score: pd.Series, horizon=60, drop=0.03, long_h=250):
-    """依分數分組，看買進後：未來 horizon 日內還會不會出現更低價、低多少，以及一年後報酬。"""
-    fut_low = low[::-1].rolling(horizon, min_periods=horizon).min()[::-1].shift(-1)
-    disc = fut_low / close - 1                       # 之後 60 日內最低還會再低多少（負值）
+def signal_backtest(close: pd.Series, dates: pd.Series, score: pd.Series, horizon=60, long_h=250):
+    """1) 依分數分組：當天買 vs 接下來 3 個月均價（正值＝當天比較便宜），以及一年後報酬。
+    2) 每週扣款，分數 ≥60 扣 2 倍、<40 扣 0.5 倍，跟固定扣款比較每年的平均成本。"""
+    c = close.to_numpy(dtype=float)
+    n = len(c)
+    edge = np.full(n, np.nan)
+    cs = np.concatenate([[0], np.cumsum(c)])
+    for t in range(n - horizon):
+        edge[t] = (cs[t + horizon + 1] - cs[t + 1]) / horizon / c[t] - 1
     fwd1y = close.shift(-long_h) / close - 1
-    d = pd.DataFrame({"score": score, "disc": disc, "fwd1y": fwd1y}).dropna(subset=["score", "disc"])
+    d = pd.DataFrame({"score": score.to_numpy(), "edge": edge, "fwd1y": fwd1y.to_numpy()}).dropna(subset=["score", "edge"])
     def stats(m):
         return {"n": int(len(m)),
-                "p_lower": float((m["disc"] < -drop).mean() * 100) if len(m) else None,
-                "avg_disc": float(m["disc"].mean() * 100) if len(m) else None,
+                "edge": float(m["edge"].mean() * 100) if len(m) else None,
                 "fwd1y": float(m["fwd1y"].dropna().mean() * 100) if m["fwd1y"].notna().any() else None}
     rows = []
     for lo in range(0, 100, 20):
         hi = lo + 20
         m = d[(d["score"] >= lo) & ((d["score"] < hi) if hi < 100 else (d["score"] <= 100))]
         rows.append({"bucket": f"{lo}–{hi}", "lo": lo, **stats(m)})
-    return {"horizon": horizon, "drop": drop * 100, "long_h": long_h, "rows": rows, "all": stats(d)}
+    # 每年平均成本比較
+    years = {}
+    sc = score.to_numpy(dtype=float)
+    yrs = pd.to_datetime(dates).dt.year.to_numpy()
+    for t in range(0, n, 5):
+        if not np.isfinite(sc[t]):
+            continue
+        mult = 2.0 if sc[t] >= 60 else 0.5 if sc[t] < 40 else 1.0
+        y = years.setdefault(int(yrs[t]), [0.0, 0.0, 0.0, 0.0])
+        y[0] += 1; y[1] += 1 / c[t]; y[2] += mult; y[3] += mult / c[t]
+    dca = [{"year": y, "diff": ((v[2] / v[3]) / (v[0] / v[1]) - 1) * 100} for y, v in sorted(years.items()) if v[0] >= 20]
+    return {"horizon": horizon, "long_h": long_h, "rows": rows, "all": stats(d),
+            "dca": dca, "dca_mean": float(np.mean([x["diff"] for x in dca])) if dca else None,
+            "dca_wins": int(sum(x["diff"] < 0 for x in dca))}
 
 
 def label_for(score: float | None) -> str:
     if score is None or not np.isfinite(score):
         return "資料不足"
-    return ("相對低點，可加碼" if score >= 80 else "偏低，可分批買" if score >= 60 else
-            "中性，照常扣款" if score >= 40 else "偏高，短期可能更低" if score >= 20 else "高檔，耐心等回檔")
+    return ("難得的機會，大力加碼" if score >= 80 else "適合加碼" if score >= 60 else
+            "照常扣款" if score >= 40 else "偏貴，少量扣款" if score >= 20 else "過熱，暫緩加碼")

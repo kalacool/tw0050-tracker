@@ -95,11 +95,12 @@ def build(raw: dict, cfg: dict) -> dict:
         chips5 = dates.map(net).astype(float)
 
     # 訊號
-    sig_in = pd.DataFrame({"close": px["close"], "high": px["high"], "low": px["low"], "pctb": t["pctb"],
-                           "rsi": t["rsi"], "ma5": t["ma5"], "ma60": t["ma60"], "ma240": t["ma240"],
-                           "pe": pe, "vix": vix_s, "fg": fg_s, "chips5": chips5})
+    # 台股恐慌指數
+    twf, twf_pct, twf_raw = ind.tw_fear(dates, raw.get("taiex"), raw.get("mm"))
+
+    sig_in = pd.DataFrame({"close": px["close"], "vix": vix_s, "pe": pe, "tw_fear": twf})
     sig = ind.signal(sig_in, cfg["signal_weights"])
-    bt = ind.signal_backtest(px["close"], px["low"], sig["score"], 60)
+    bt = ind.signal_backtest(px["close"], dates, sig["score"], 60)
     score_now = sig["score"].iloc[-1]
     cur_bucket = None
     if np.isfinite(score_now):
@@ -144,6 +145,12 @@ def build(raw: dict, cfg: dict) -> dict:
             "vix": _ser(vix_s, 2), "vix_last": vix_s.dropna().iloc[-1] if vix_s.notna().any() else None,
             "vix_pct": vix_pct.dropna().iloc[-1] if vix_pct.notna().any() else None,
             "fg": _ser(fg_s, 1), "fg_last": fg_s.dropna().iloc[-1] if fg_s.notna().any() else None,
+            "tw": _ser(twf, 1),
+            "tw_last": twf.dropna().iloc[-1] if twf.notna().any() else None,
+            "tw_label": ind.fear_label(twf.dropna().iloc[-1] if twf.notna().any() else None),
+            "tw_parts": {k: {"pct": twf_pct[k].dropna().iloc[-1] if twf_pct[k].notna().any() else None,
+                             "raw": twf_raw[k].dropna().iloc[-1] if twf_raw[k].notna().any() else None}
+                         for k in twf_pct.columns},
         },
         "chips": {
             "etf": None if ei is None else {"dates": _ds(ei["date"]), **{k: _ser(ei[k], 0) for k in ("foreign", "trust", "dealer")}},

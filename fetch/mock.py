@@ -53,5 +53,8 @@ def make_raw(cfg: dict, seed: int = 42) -> dict:
                            "short": np.abs(3000 + np.cumsum(rng.normal(0, 80, k)))})
     wk = pd.date_range(end="2026-12-11", periods=104, freq="W-FRI")
     holders = pd.DataFrame({"date": wk, "people": (1.2e6 + np.linspace(0, 1.5e6, 104) + rng.normal(0, 2e4, 104)).round()})
-    return {"mock": True, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
+    tx_close = close * 600 * np.exp(rng.normal(0, 0.002, n).cumsum() * 0.1)
+    taiex = pd.DataFrame({"date": dates, "high": tx_close * 1.005, "low": tx_close * 0.995, "close": tx_close})
+    mm = pd.DataFrame({"date": dates, "value": 165 + 10 * np.tanh(pd.Series(np.log(close)).diff(60).fillna(0).to_numpy() * 5) + rng.normal(0, 2, n)})
+    return {"mock": True, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
             "per": per, "fwd": fwd, "vix": vix, "fg": fg, "holders": holders}

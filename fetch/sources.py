@@ -180,6 +180,33 @@ def tdcc_holders(etf: str, history_csv: str) -> pd.DataFrame:
     return hist
 
 
+# ---------- 台股恐慌指數的原料 ----------
+@safe
+def taiex(start: str) -> pd.DataFrame:
+    """加權指數日線：先用 FinMind（data_id=TAIEX），失敗改 yfinance ^TWII。"""
+    try:
+        df = finmind("TaiwanStockPrice", "TAIEX", start)
+        if df is not None and not df.empty:
+            return pd.DataFrame({"date": df["date"], "high": df["max"], "low": df["min"], "close": df["close"]})
+    except Exception as e:  # noqa: BLE001
+        _log(f"FinMind TAIEX 失敗，改用 yfinance：{e}")
+    import yfinance as yf
+    h = yf.Ticker("^TWII").history(start=start).reset_index()
+    h["Date"] = pd.to_datetime(h["Date"]).dt.tz_localize(None).dt.normalize()
+    return pd.DataFrame({"date": h["Date"], "high": h["High"], "low": h["Low"], "close": h["Close"]})
+
+
+@safe
+def margin_maintenance(start: str) -> pd.DataFrame:
+    """大盤融資維持率（%）。欄位名稱不確定，取 date 以外第一個數值欄位。"""
+    df = finmind("TaiwanTotalExchangeMarginMaintenance", None, start)
+    num = [c for c in df.columns if c != "date" and pd.api.types.is_numeric_dtype(df[c])]
+    if not num:
+        raise RuntimeError(f"找不到數值欄位：{list(df.columns)}")
+    _log(f"融資維持率欄位：{num[0]}")
+    return pd.DataFrame({"date": df["date"], "value": df[num[0]]})
+
+
 def load_all(cfg: dict, data_dir: str) -> dict:
     etf, start = cfg["etf"], cfg["start_date"]
     raw: dict = {"mock": False}
@@ -194,5 +221,7 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["fwd"] = {h["code"]: forward_pe(h["code"]) for h in top}
     raw["vix"] = vix(start)
     raw["fg"] = fear_greed()
+    raw["taiex"] = taiex(start)
+    raw["mm"] = margin_maintenance(start)
     raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
     return raw
