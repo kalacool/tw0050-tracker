@@ -3,17 +3,18 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 # 台北 09:00–13:59 ＝ UTC 01:00–05:59，週一到週五，每分鐘一次。
+# 注意：Cloudflare 的星期數字 1 是週日，所以用 MON-FRI 而不是 1-5。
 # 程式裡會再檢查是否在 09:00–13:31 之間，其餘時間直接跳過。
 [triggers]
-crons = ["* 1-5 * * 1-5"]
+crons = ["* 1-5 * * MON-FRI"]
 
 [vars]
 SYMBOLS = "0050"
 # 部署好網頁後，建議改成你的 GitHub Pages 網址，例如 "https://你的帳號.github.io"
-ALLOWED_ORIGIN = "*"
+ALLOWED_ORIGIN = "https://kalacool.github.io"
 
 # 先執行：npx wrangler kv namespace create BARS
 # 再把印出來的 id 貼到下面
 [[kv_namespaces]]
 binding = "BARS"
-id = "請貼上 KV namespace id"
+id = "bbf6450dc28f4437b6ba53add5c65470"
