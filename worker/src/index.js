@@ -166,5 +166,3 @@ export default {
   },
 };
 
-// 給本機測試用
-export const _test = { normalize, mergeSamples, taipeiNow, inSession };
