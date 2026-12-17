@@ -67,11 +67,12 @@
     ]
   },
   "signal_weights": {
-    "valuation": 0.3,
-    "sentiment": 0.2,
-    "technical": 0.2,
-    "chips": 0.15,
-    "trend": 0.15
+    "pullback": 0.25,
+    "oversold": 0.2,
+    "panic": 0.2,
+    "valuation": 0.15,
+    "stabilize": 0.1,
+    "chips": 0.1
   },
   "forecast": {
     "horizon": 20,
