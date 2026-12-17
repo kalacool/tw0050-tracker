@@ -222,6 +222,6 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["vix"] = vix(start)
     raw["fg"] = fear_greed()
     raw["taiex"] = taiex(start)
-    raw["mm"] = margin_maintenance(start)
+    raw["mm"] = None  # 待找到大盤融資維持率的資料來源（FinMind 沒有這個資料集）
     raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
     return raw
