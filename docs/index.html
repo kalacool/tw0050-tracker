@@ -83,7 +83,7 @@
       <div class="chips" id="qchips"></div>
     </div>
     <div class="card sig">
-      <div class="name" style="color:var(--text-2);font-size:13px">相對低點指數（0–100）</div>
+      <div class="name" style="color:var(--text-2);font-size:13px">加碼時機指數（0–100）</div>
       <div><span class="score" id="sscore"></span><span class="lbl" id="slbl"></span></div>
       <div class="meter" id="smeter"></div>
       <div class="subs" id="ssubs"></div>
@@ -110,7 +110,7 @@
   <div class="card">
     <div class="toolbar">
       <h2 style="margin-right:8px">K 線</h2>
-      <span id="ranges"></span><span class="sp"></span><span id="overlays"></span>
+      <span id="periods" style="margin-right:10px"></span><span id="ranges"></span><span class="sp"></span><span id="overlays"></span>
     </div>
     <div class="legend" id="lgMain"></div>
     <div id="chMain" class="ch" style="height:380px"></div>
@@ -143,12 +143,13 @@
 
   <div class="grid2">
     <div class="card">
-      <h2>恐慌指數</h2>
-      <div class="sub">美股 VIX（越高越恐慌）＋ CNN Fear &amp; Greed（越低越恐慌）</div>
+      <div class="toolbar"><h2 style="margin-right:8px">恐慌指數</h2><span id="fearTabs"></span><span class="sp"></span>
+        <a href="https://toalpha.tw/market/fear" target="_blank" rel="noopener" style="color:var(--s1);font-size:12px">對照 ToAlpha 恐慌指標 ↗</a></div>
+      <div class="sub" id="fearSub"></div>
       <div class="stats" id="vixStats"></div>
       <div class="legend" id="lgVix"></div>
       <div id="chVix" class="ch" style="height:240px"></div>
-      <div class="note">台指 VIX（期交所）尚未接上，見 README 的待辦清單。</div>
+      <div class="note" id="fearNote"></div>
     </div>
     <div class="card">
       <h2>籌碼</h2>
@@ -169,7 +170,7 @@
       <div id="chFc" class="ch" style="height:260px"></div>
     </div>
     <div class="card">
-      <h2>相對低點指數：歷史與回測</h2>
+      <h2>加碼時機指數：歷史與回測</h2>
       <div class="sub" id="btSub"></div>
       <div class="legend" id="lgSig"></div>
       <div id="chSig" class="ch" style="height:170px"></div>
@@ -251,71 +252,110 @@ function buttons(el, list, onPick, initial){
       ['布林帶寬', fmt(bw,1)+'%', bwPct<15?'一年低檔，留意變盤':'一年第 '+fmt(bwPct,0)+' 百分位'],
       ['RSI(14)', fmt(rsi,0), rsi>70?'過熱':rsi<30?'超賣':'中性'],
       ['本益比位置', pe?fmt(pe.pct,0)+'%':'—', pe?(pe.pct>80?'歷史偏貴':pe.pct<20?'歷史便宜':'歷史中段'):''],
-      ['VIX', fmt(se.vix_last,1), se.vix_last>30?'恐慌':se.vix_last>20?'偏緊張':'平靜'],
+      ['台股恐慌', fmt(se.tw_last,0), se.tw_label||'—'],
       [fc.horizon+'日上漲機率', fmt(fc.p_up*100,0)+'%', '歷史平均 '+fmt(fc.base_up*100,0)+'%'],
     ];
     $('qchips').innerHTML = chips.map(([k,v,t],i)=>`<div class="chip" id="chip${i}">${k}<b>${v}</b><i>${t}</i></div>`).join('');
   }
 
   // ---------- 訊號 ----------
-  const S = D.signal, names = {pullback:'回檔深度',oversold:'技術超賣',panic:'市場恐慌',valuation:'評價',stabilize:'止跌跡象',chips:'籌碼'};
+  const S = D.signal, names = {panic:'市場恐慌',valuation:'評價'};
   $('sscore').textContent = S.score==null?'—':Math.round(S.score);
   $('slbl').textContent = S.label;
   const segC = ['#6b2a2b','#5a4a1c','#3a3b3f','#1f4a3a','#145b3a'];
   $('smeter').innerHTML = [0,1,2,3,4].map(i=>`<span style="background:${S.score!=null&&Math.min(4,Math.floor(S.score/20))===i? ['#eb6263','#d28e05','#9c9c9c','#00a888','#0aac23'][i]:segC[i]}"></span>`).join('');
   { const cb=S.current_bucket, B0=S.backtest;
-    $('sOdds').innerHTML = cb && cb.n>=30 ? `歷史上分數在 ${cb.bucket} 時，之後 ${B0.horizon} 個交易日內還買得到比當天低 ${fmt(B0.drop,0)}% 以上的機率是 <b style="color:var(--text)">${fmt(cb.p_lower,0)}%</b>（全部日子平均 ${fmt(B0.all.p_lower,0)}%，樣本 ${fmt(cb.n,0)} 天）`
-      : (cb ? `目前分數區間的歷史樣本只有 ${cb.n} 天，參考價值有限` : ''); }
+    $('sOdds').innerHTML = (cb && cb.n>=30 ? `歷史上分數在 ${cb.bucket} 時，當天買進平均比接下來 3 個月的均價 <b style="color:var(--text)">${cb.edge>=0?'便宜':'貴'} ${fmt(Math.abs(cb.edge),1)}%</b>，一年後平均報酬 ${sgn(cb.fwd1y,0)}%（全部日子平均：便宜 ${fmt(B0.all.edge,1)}%、一年 ${sgn(B0.all.fwd1y,0)}%）。` : '')
+      + (B0.dca_mean!=null ? `<br>照這個指數調整扣款（≥60 扣兩倍、<40 扣半倍），過去 ${B0.dca.length} 年有 ${B0.dca_wins} 年的平均成本比固定扣款低，平均 ${sgn(B0.dca_mean,2)}%。` : ''); }
   $('ssubs').innerHTML = Object.keys(S.weights).map(k=>{
     const v=S.sub[k]; return `<span>${names[k]} ${Math.round(S.weights[k]*100)}%</span><div class="bar"><i style="width:${v??0}%"></i></div><span class="v">${v==null?'—':Math.round(v)}</span>`;}).join('');
 
-  // ---------- 主圖 ----------
+  // ---------- 主圖（日 / 週 / 月） ----------
+  const ind = {
+    sma:(a,n)=>a.map((_,i)=>{ if(i<n-1) return null; let s=0; for(let k=i-n+1;k<=i;k++) s+=a[k]; return s/n; }),
+    std:(a,n)=>a.map((_,i)=>{ if(i<n-1) return null; let s=0,q=0; for(let k=i-n+1;k<=i;k++){s+=a[k];q+=a[k]*a[k];} const m=s/n; return Math.sqrt(Math.max(0,q/n-m*m)); }),
+    ema:(a,n)=>{ const k=2/(n+1); let e=null; return a.map(v=>{ e = e==null? v : v*k+e*(1-k); return e; }); },
+    wilder:(a,n)=>{ let e=null; return a.map(v=>{ e = e==null? v : e+(v-e)/n; return e; }); },
+  };
+  function calc(c,h,l){
+    const n=c.length, out={};
+    const m20=ind.sma(c,20), sd=ind.std(c,20);
+    out.bb_mid=m20; out.bb_up=m20.map((m,i)=>m==null?null:m+2*sd[i]); out.bb_lo=m20.map((m,i)=>m==null?null:m-2*sd[i]);
+    out.pctb=c.map((v,i)=>out.bb_up[i]==null?null:(v-out.bb_lo[i])/(out.bb_up[i]-out.bb_lo[i]));
+    out.bw=c.map((v,i)=>out.bb_up[i]==null?null:(out.bb_up[i]-out.bb_lo[i])/m20[i]*100);
+    const d=c.map((v,i)=>i?v-c[i-1]:0), up=ind.wilder(d.map(x=>Math.max(0,x)),14), dn=ind.wilder(d.map(x=>Math.max(0,-x)),14);
+    out.rsi=c.map((_,i)=>i<14?null:(dn[i]===0?100:100-100/(1+up[i]/dn[i])));
+    const e12=ind.ema(c,12), e26=ind.ema(c,26); out.macd=c.map((_,i)=>e12[i]-e26[i]); out.macd_sig=ind.ema(out.macd,9); out.macd_hist=out.macd.map((v,i)=>v-out.macd_sig[i]);
+    const rsv=c.map((v,i)=>{ if(i<8) return null; let lo=Infinity,hi=-Infinity; for(let k=i-8;k<=i;k++){lo=Math.min(lo,l[k]);hi=Math.max(hi,h[k]);} return hi>lo?(v-lo)/(hi-lo)*100:50; });
+    let K=50,Dd=50; out.k=[]; out.d=[]; rsv.forEach(r=>{ if(r==null){out.k.push(null);out.d.push(null);return;} K=K*2/3+r/3; Dd=Dd*2/3+K/3; out.k.push(K); out.d.push(Dd); });
+    return out;
+  }
+  function resample(kind){
+    const keyOf = t => { const dt=new Date(t+'T00:00:00Z'); if(kind==='M') return t.slice(0,7); const day=(dt.getUTCDay()+6)%7; const mon=new Date(dt-day*864e5); return mon.toISOString().slice(0,10); };
+    const g=[]; let cur=null;
+    dates.forEach((t,i)=>{ const k=keyOf(t); if(!cur||cur.k!==k){ cur={k,t,o:O.open[i],h:O.high[i],l:O.low[i],c:O.close[i],v:O.volume[i]}; g.push(cur);} else { cur.h=Math.max(cur.h,O.high[i]); cur.l=Math.min(cur.l,O.low[i]); cur.c=O.close[i]; cur.v+=O.volume[i]; } });
+    return {dates:g.map(x=>x.t), open:g.map(x=>x.o), high:g.map(x=>x.h), low:g.map(x=>x.l), close:g.map(x=>x.c), volume:g.map(x=>x.v)};
+  }
+  const MAS = { D:[[20,'月線MA20'],[60,'季線MA60'],[240,'年線MA240']], W:[[13,'MA13(季)'],[26,'MA26(半年)'],[52,'MA52(年)']], M:[[6,'MA6(半年)'],[12,'MA12(年)'],[60,'MA60(5年)']] };
+  const RANGES = { D:[[63,'3月'],[126,'6月'],[250,'1年'],[750,'3年'],[1e9,'全部']], W:[[52,'1年'],[156,'3年'],[260,'5年'],[1e9,'全部']], M:[[36,'3年'],[60,'5年'],[120,'10年'],[1e9,'全部']] };
+  const DEF_RANGE = { D:126, W:156, M:120 };
+  const cache = {};
+  function getP(kind){
+    if(cache[kind]) return cache[kind];
+    const P = kind==='D' ? {dates, ...O} : resample(kind);
+    const I2 = kind==='D' ? {...I} : calc(P.close, P.high, P.low);
+    if(kind==='D') I2.bb_mid = I.bb_mid || I.ma20;
+    MAS[kind].forEach(([n],j)=>{ I2['m'+j] = ind.sma(P.close, n); });
+    return cache[kind] = {P, I:I2};
+  }
+
   const cMain = LightweightCharts.createChart($('chMain'), baseOpts());
   const candle = cMain.addCandlestickSeries({upColor:C('--up'),downColor:C('--down'),borderUpColor:C('--up'),borderDownColor:C('--down'),wickUpColor:C('--up'),wickDownColor:C('--down'),priceLineVisible:true});
-  candle.setData(dates.map((t,i)=>({time:t,open:O.open[i],high:O.high[i],low:O.low[i],close:O.close[i]})));
-  const ma = {
-    ma20:L(cMain,C('--s4'),{lineWidth:1.5}), ma60:L(cMain,C('--s7'),{lineWidth:1.5}), ma240:L(cMain,C('--s3'),{lineWidth:1.5}),
-  };
-  Object.entries(ma).forEach(([k,s])=>s.setData(line(dates,I[k])));
-  const bb = {
-    bb_up:L(cMain,'rgba(51,140,237,.75)',{lineWidth:1}), bb_lo:L(cMain,'rgba(51,140,237,.75)',{lineWidth:1}),
-  };
-  Object.entries(bb).forEach(([k,s])=>s.setData(line(dates,I[k])));
-  legend($('lgMain'), cMain, [
-    {name:'收',color:'transparent',series:candle},{name:'MA20',color:C('--s4'),series:ma.ma20},{name:'MA60',color:C('--s7'),series:ma.ma60},
-    {name:'MA240',color:C('--s3'),series:ma.ma240},{name:'布林上',color:C('--s1'),series:bb.bb_up},{name:'布林下',color:C('--s1'),series:bb.bb_lo}]);
-
+  const maCol=[C('--s4'),C('--s7'),C('--s3')];
+  const ma = { m0:L(cMain,maCol[0],{lineWidth:1.5}), m1:L(cMain,maCol[1],{lineWidth:1.5}), m2:L(cMain,maCol[2],{lineWidth:1.5}) };
+  const bb = { bb_up:L(cMain,'rgba(51,140,237,.75)',{lineWidth:1}), bb_mid:L(cMain,'rgba(51,140,237,.9)',{lineWidth:1,lineStyle:2}), bb_lo:L(cMain,'rgba(51,140,237,.75)',{lineWidth:1}) };
   const cVol = LightweightCharts.createChart($('chVol'), {...baseOpts(), timeScale:{visible:false,borderColor:C('--line')}});
   const vol = cVol.addHistogramSeries({priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'volume'}});
-  vol.setData(dates.map((t,i)=>({time:t,value:O.volume[i],color:(O.close[i]>=O.open[i])?'rgba(235,98,99,.6)':'rgba(10,172,35,.6)'})));
-  legend($('lgVol'), cVol, [{name:'成交量(張)',color:C('--text-3'),series:vol,d:0}]);
-
   const cSub = LightweightCharts.createChart($('chSub'), baseOpts());
-  let subSeries = [];
+  let subSeries = [], subKey='rsi', period='D', cur=getP('D');
+
   const subDefs = {
-    rsi:()=>{const s=L(cSub,C('--s1'));s.setData(line(dates,I.rsi));s.createPriceLine({price:70,color:'#555',lineStyle:2,lineWidth:1});s.createPriceLine({price:30,color:'#555',lineStyle:2,lineWidth:1});return [{name:'RSI(14)',color:C('--s1'),series:s}];},
-    macd:()=>{const h=cSub.addHistogramSeries({priceLineVisible:false,lastValueVisible:false});h.setData(dates.map((t,i)=>I.macd_hist[i]==null?null:({time:t,value:I.macd_hist[i],color:I.macd_hist[i]>=0?'rgba(235,98,99,.6)':'rgba(10,172,35,.6)'})).filter(Boolean));
-      const a=L(cSub,C('--s4'),{lineWidth:1.5});a.setData(line(dates,I.macd));const b=L(cSub,C('--s7'),{lineWidth:1.5});b.setData(line(dates,I.macd_sig));
+    rsi:(ds,X)=>{const s=L(cSub,C('--s1'));s.setData(line(ds,X.rsi));s.createPriceLine({price:70,color:'#555',lineStyle:2,lineWidth:1});s.createPriceLine({price:30,color:'#555',lineStyle:2,lineWidth:1});return [{name:'RSI(14)',color:C('--s1'),series:s}];},
+    macd:(ds,X)=>{const h=cSub.addHistogramSeries({priceLineVisible:false,lastValueVisible:false});h.setData(ds.map((t,i)=>X.macd_hist[i]==null?null:({time:t,value:X.macd_hist[i],color:X.macd_hist[i]>=0?'rgba(235,98,99,.6)':'rgba(10,172,35,.6)'})).filter(Boolean));
+      const a=L(cSub,C('--s4'),{lineWidth:1.5});a.setData(line(ds,X.macd));const b=L(cSub,C('--s7'),{lineWidth:1.5});b.setData(line(ds,X.macd_sig));
       return [{name:'DIF',color:C('--s4'),series:a},{name:'MACD',color:C('--s7'),series:b},{name:'柱',color:C('--text-3'),series:h}];},
-    kd:()=>{const k=L(cSub,C('--s4'),{lineWidth:1.5});k.setData(line(dates,I.k));const d=L(cSub,C('--s7'),{lineWidth:1.5});d.setData(line(dates,I.d));
+    kd:(ds,X)=>{const k=L(cSub,C('--s4'),{lineWidth:1.5});k.setData(line(ds,X.k));const d=L(cSub,C('--s7'),{lineWidth:1.5});d.setData(line(ds,X.d));
       k.createPriceLine({price:80,color:'#555',lineStyle:2,lineWidth:1});k.createPriceLine({price:20,color:'#555',lineStyle:2,lineWidth:1});
       return [{name:'K',color:C('--s4'),series:k},{name:'D',color:C('--s7'),series:d}];},
-    pctb:()=>{const s=L(cSub,C('--s1'));s.setData(line(dates,I.pctb));s.createPriceLine({price:1,color:'#555',lineStyle:2,lineWidth:1});s.createPriceLine({price:0,color:'#555',lineStyle:2,lineWidth:1});return [{name:'布林 %b',color:C('--s1'),series:s}];},
-    bw:()=>{const s=L(cSub,C('--s2'));s.setData(line(dates,I.bw));return [{name:'布林帶寬 %',color:C('--s2'),series:s}];},
+    pctb:(ds,X)=>{const s=L(cSub,C('--s1'));s.setData(line(ds,X.pctb));s.createPriceLine({price:1,color:'#555',lineStyle:2,lineWidth:1});s.createPriceLine({price:0,color:'#555',lineStyle:2,lineWidth:1});return [{name:'布林 %b',color:C('--s1'),series:s}];},
+    bw:(ds,X)=>{const s=L(cSub,C('--s2'));s.setData(line(ds,X.bw));return [{name:'布林帶寬 %',color:C('--s2'),series:s}];},
   };
-  let subLegendUnsub = null;
   function showSub(key){
-    subSeries.forEach(s=>cSub.removeSeries(s));
-    const items = subDefs[key](); subSeries = items.map(x=>x.series);
+    subKey=key; subSeries.forEach(s=>cSub.removeSeries(s));
+    const items = subDefs[key](cur.P.dates, cur.I); subSeries = items.map(x=>x.series);
     $('lgSub').innerHTML=''; legend($('lgSub'), cSub, items);
   }
-  buttons($('subTabs'), [['rsi','RSI'],['macd','MACD'],['kd','KD'],['pctb','布林 %b'],['bw','布林帶寬']], showSub, 'rsi'); showSub('rsi');
-
-  // 三張圖同步捲動
   const synced=[cMain,cVol,cSub]; let lock=false;
   synced.forEach(c=>c.timeScale().subscribeVisibleLogicalRangeChange(r=>{ if(lock||!r) return; lock=true; synced.forEach(o=>{if(o!==c) o.timeScale().setVisibleLogicalRange(r);}); lock=false; }));
-  const setRange = d => { const r={from:Math.max(0,N-d),to:N+2}; synced.forEach(c=>c.timeScale().setVisibleLogicalRange(r)); };
-  buttons($('ranges'), [[63,'3月'],[126,'6月'],[250,'1年'],[750,'3年'],[N,'全部']], setRange, 126); setRange(126);
+  const setRange = d => { const n=cur.P.dates.length; const r={from:Math.max(0,n-d),to:n+2}; synced.forEach(c=>c.timeScale().setVisibleLogicalRange(r)); };
+
+  function render(kind){
+    period=kind; cur=getP(kind); const {P, I:X}=cur, ds=P.dates;
+    candle.setData(ds.map((t,i)=>({time:t,open:P.open[i],high:P.high[i],low:P.low[i],close:P.close[i]})));
+    ['m0','m1','m2'].forEach(k=>ma[k].setData(line(ds,X[k])));
+    Object.keys(bb).forEach(k=>bb[k].setData(line(ds,X[k])));
+    vol.setData(ds.map((t,i)=>({time:t,value:P.volume[i],color:(P.close[i]>=P.open[i])?'rgba(235,98,99,.6)':'rgba(10,172,35,.6)'})));
+    const names=MAS[kind].map(x=>x[1]);
+    $('lgMain').innerHTML=''; legend($('lgMain'), cMain, [
+      {name:'收',color:'transparent',series:candle},{name:names[0],color:maCol[0],series:ma.m0},{name:names[1],color:maCol[1],series:ma.m1},{name:names[2],color:maCol[2],series:ma.m2},
+      {name:'布林上',color:C('--s1'),series:bb.bb_up},{name:'中',color:C('--s1'),series:bb.bb_mid},{name:'下',color:C('--s1'),series:bb.bb_lo}]);
+    $('lgVol').innerHTML=''; legend($('lgVol'), cVol, [{name:'成交量(張)',color:C('--text-3'),series:vol,d:0}]);
+    showSub(subKey);
+    buttons($('ranges'), RANGES[kind], setRange, DEF_RANGE[kind]); setRange(DEF_RANGE[kind]);
+  }
+  buttons($('subTabs'), [['rsi','RSI'],['macd','MACD'],['kd','KD'],['pctb','布林 %b'],['bw','布林帶寬']], showSub, 'rsi');
+  buttons($('periods'), [['D','日K'],['W','週K'],['M','月K']], render, 'D');
+  render('D');
   const ovState={ma:true,bb:true};
   const ovEl=$('overlays');
   [['ma','均線'],['bb','布林通道']].forEach(([k,label])=>{const b=document.createElement('button');b.className='t on';b.textContent=label;
@@ -351,12 +391,32 @@ function buttons(el, list, onPick, initial){
   // ---------- 恐慌 ----------
   const SE=D.sentiment;
   const fgLbl = v=> v==null?'—': v<25?'極度恐懼':v<45?'恐懼':v<=55?'中性':v<=75?'貪婪':'極度貪婪';
-  $('vixStats').innerHTML = `<div>VIX<b>${fmt(SE.vix_last,2)}</b></div><div>VIX 一年百分位<b>${fmt(SE.vix_pct,0)}%</b></div><div>Fear &amp; Greed<b>${fmt(SE.fg_last,0)} · ${fgLbl(SE.fg_last)}</b></div>`;
-  const cVix = LightweightCharts.createChart($('chVix'), baseOpts());
-  const vs=L(cVix,C('--s2')); vs.setData(line(dates,SE.vix));
-  vs.createPriceLine({price:20,color:'#555',lineStyle:2,lineWidth:1,title:'20'}); vs.createPriceLine({price:30,color:'#7a3b3b',lineStyle:2,lineWidth:1,title:'30 恐慌'});
-  legend($('lgVix'), cVix, [{name:'VIX',color:C('--s2'),series:vs}]);
-  showLast(cVix,dates,500);
+  const cVix = LightweightCharts.createChart($('chVix'), baseOpts()); let fearS=[];
+  const partName={vol:'加權指數20日波動率',dd:'距一年高點跌幅',mm:'大盤融資維持率'};
+  const partFmt={vol:v=>fmt(v,1)+'%',dd:v=>fmt(v,1)+'%',mm:v=>fmt(v,1)+'%'};
+  function fearView(k){
+    fearS.forEach(x=>cVix.removeSeries(x)); fearS=[];
+    if(k==='tw'){
+      $('fearSub').textContent='0 = 近 5 年最平靜、100 = 近 5 年最恐慌。每個指標跟過去 5 年比百分位後取平均（方法參考 ToAlpha 公開的算法）';
+      $('vixStats').innerHTML = `<div>台股恐慌指數<b>${fmt(SE.tw_last,0)} · ${SE.tw_label}</b></div>` +
+        Object.entries(SE.tw_parts||{}).map(([p,v])=>`<div>${partName[p]||p}<b>${v.raw==null?'—':partFmt[p](v.raw)}</b><span style="color:var(--text-3)">恐慌分 ${fmt(v.pct,0)}</span></div>`).join('');
+      const s=L(cVix,C('--up')); s.setData(line(dates,SE.tw)); fearS.push(s);
+      s.createPriceLine({price:80,color:'#7a3b3b',lineStyle:2,lineWidth:1,title:'80 極度恐慌'}); s.createPriceLine({price:20,color:'#2f5f3a',lineStyle:2,lineWidth:1,title:'20 極度樂觀'});
+      $('lgVix').innerHTML=''; legend($('lgVix'), cVix, [{name:'台股恐慌',color:C('--up'),series:s,d:0}]);
+      $('fearNote').textContent='尚未納入：跌停家數、創 52 週新低比例、站上 200 日線比例（需要全市場個股資料）與台指 VIX，見 README 待辦。';
+      showLast(cVix,dates,1250);
+    } else {
+      $('fearSub').textContent='美股 VIX（越高越恐慌）＋ CNN Fear & Greed（越低越恐慌）';
+      $('vixStats').innerHTML = `<div>VIX<b>${fmt(SE.vix_last,2)}</b></div><div>VIX 一年百分位<b>${fmt(SE.vix_pct,0)}%</b></div><div>Fear &amp; Greed<b>${fmt(SE.fg_last,0)} · ${fgLbl(SE.fg_last)}</b></div>`;
+      const s=L(cVix,C('--s2')); s.setData(line(dates,SE.vix)); fearS.push(s);
+      s.createPriceLine({price:20,color:'#555',lineStyle:2,lineWidth:1,title:'20'}); s.createPriceLine({price:30,color:'#7a3b3b',lineStyle:2,lineWidth:1,title:'30 恐慌'});
+      $('lgVix').innerHTML=''; legend($('lgVix'), cVix, [{name:'VIX',color:C('--s2'),series:s}]);
+      $('fearNote').textContent='';
+      showLast(cVix,dates,500);
+    }
+  }
+  const hasTw = SE.tw && SE.tw.some(v=>v!=null);
+  buttons($('fearTabs'), (hasTw?[['tw','台股']]:[]).concat([['us','美股 VIX']]), fearView, hasTw?'tw':'us'); fearView(hasTw?'tw':'us');
 
   // ---------- 籌碼 ----------
   const CH=D.chips; const cChip = LightweightCharts.createChart($('chChip'), baseOpts()); let chipS=[];
@@ -398,14 +458,15 @@ function buttons(el, list, onPick, initial){
 
   // ---------- 訊號歷史 & 回測 ----------
   const B=S.backtest;
-  $('btSub').textContent = `分數越高＝越接近近期相對低點。下表依當天分數分組，統計買進後 ${B.horizon} 個交易日內「還買得到更低價」的機率與幅度，以及一年後的報酬`;
+  $('btSub').textContent = `分數越高＝越適合加碼。下表依當天分數分組：當天買進跟接下來 ${B.horizon} 個交易日的均價比（正值＝當天比較便宜），以及一年後的報酬`;
   const cSig = LightweightCharts.createChart($('chSig'), baseOpts());
   const ss=L(cSig,C('--s1')); ss.setData(line(dates,S.history));
   [20,40,60,80].forEach(p=>ss.createPriceLine({price:p,color:'#3a3b3f',lineStyle:2,lineWidth:1}));
-  legend($('lgSig'), cSig, [{name:'訊號',color:C('--s1'),series:ss,d:0}]);
+  legend($('lgSig'), cSig, [{name:'加碼時機指數',color:C('--s1'),series:ss,d:0}]);
   showLast(cSig,dates,750);
-  $('btTbl').innerHTML = `<tr><th>分數區間</th><th>樣本天數</th><th>${B.horizon}日內再低 ${fmt(B.drop,0)}%+ 機率</th><th>平均還能再低</th><th>一年後報酬</th></tr>` +
-    [...B.rows, {bucket:'全部', ...B.all}].map(r=>`<tr${r.bucket==='全部'?' style="color:var(--text-2)"':''}><td>${r.bucket}</td><td>${fmt(r.n,0)}</td><td>${fmt(r.p_lower,0)}%</td><td>${fmt(r.avg_disc,1)}%</td><td class="${cls(r.fwd1y)}">${sgn(r.fwd1y,1)}%</td></tr>`).join('');
+  $('btTbl').innerHTML = `<tr><th>分數區間</th><th>樣本天數</th><th>當天 vs 之後3個月均價</th><th>一年後報酬</th></tr>` +
+    [...B.rows, {bucket:'全部', ...B.all}].map(r=>`<tr${r.bucket==='全部'?' style="color:var(--text-2)"':''}><td>${r.bucket}</td><td>${fmt(r.n,0)}</td><td>${r.edge==null?'—':(r.edge>=0?'便宜 ':'貴 ')+fmt(Math.abs(r.edge),1)+'%'}</td><td class="${cls(r.fwd1y)}">${sgn(r.fwd1y,1)}%</td></tr>`).join('') +
+    (B.dca && B.dca.length ? `<tr><td colspan="4" style="text-align:left;color:var(--text-2);padding-top:10px">照指數調整扣款 vs 固定扣款，每年平均成本差（負＝比較省）：<br>${B.dca.map(x=>`<span style="display:inline-block;margin:3px 10px 0 0">${x.year} <b class="${x.diff<0?'down':'up'}">${sgn(x.diff,1)}%</b></span>`).join('')}</td></tr>` : '');
 
   intraday(D, {dates, O, I, N});
 
