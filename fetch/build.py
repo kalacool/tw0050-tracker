@@ -102,7 +102,7 @@ def build(raw: dict, cfg: dict) -> dict:
 
     sig_in = pd.DataFrame({"close": px["close"], "vix": vix_s, "pe": pe, "tw_fear": twf})
     sig = ind.signal(sig_in, cfg["signal_weights"])
-    bt = ind.signal_backtest(px["close"], dates, sig["score"], 60)
+    bt = ind.signal_backtest(px["close"], px["low"], dates, sig["score"], 60)
     score_now = sig["score"].iloc[-1]
     cur_bucket = None
     if np.isfinite(score_now):
@@ -163,7 +163,8 @@ def build(raw: dict, cfg: dict) -> dict:
         "forecast": fc,
         "wait": wait,
         "signal": {
-            "score": score_now, "label": ind.label_for(score_now), "weights": cfg["signal_weights"],
+            "score": score_now, "label": ind.label_for(score_now), "desc": (f"歷史上分數在 {cur_bucket['bucket']} 時，一年後平均 {cur_bucket['fwd1y']:+.0f}%（所有日子 {bt['all']['fwd1y']:+.0f}%）"
+                     + ("；短期波動大，常常還會再跌" if score_now >= 80 else "")) if cur_bucket and cur_bucket.get("fwd1y") is not None and bt["all"].get("fwd1y") is not None else "", "weights": cfg["signal_weights"],
             "sub": {k: sig[k].iloc[-1] for k in cfg["signal_weights"]},
             "history": _ser(sig["score"], 1),
             "backtest": bt,

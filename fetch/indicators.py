@@ -173,7 +173,7 @@ def fear_label(v):
     return "極度恐慌" if v >= 80 else "恐慌" if v >= 60 else "中性" if v >= 40 else "樂觀" if v >= 20 else "極度樂觀"
 
 
-# ---------- 加碼時機指數（長期持有） ----------
+# ---------- 進場環境指數（長期持有） ----------
 def signal(df: pd.DataFrame, weights: dict) -> pd.DataFrame:
     """用 0050 十年資料校準：恐慌與評價最能幫長期投資人買到相對低成本；技術超賣、跌深單獨看沒有幫助。
     panic   = 美股 VIX 的 5 年百分位、台股恐慌指數（缺時改用 0050 自身 20 日波動率百分位）的平均
@@ -195,40 +195,49 @@ def signal(df: pd.DataFrame, weights: dict) -> pd.DataFrame:
     return s
 
 
-def signal_backtest(close: pd.Series, dates: pd.Series, score: pd.Series, horizon=60, long_h=250):
-    """1) 依分數分組：當天買 vs 接下來 3 個月均價（正值＝當天比較便宜），以及一年後報酬。
-    2) 每週扣款，分數 ≥60 扣 2 倍、<40 扣 0.5 倍，跟固定扣款比較每年的平均成本。"""
-    c = close.to_numpy(dtype=float)
-    n = len(c)
-    edge = np.full(n, np.nan)
+def signal_backtest(close: pd.Series, low: pd.Series, dates: pd.Series, score: pd.Series, horizon=60, long_h=250):
+    """1) 依分數分組：一年後報酬、60 天內再跌 3% 以上的機率、當天 vs 接下來 3 個月均價。
+    2) 公平比較：每週存入 1 單位現金，「≥60 扣 2 倍、<40 扣 0.5 倍」（從現金池扣，沒扣的錢留著）
+       vs 每週固定扣 1 單位；期末持股市值＋剩餘現金。"""
+    c = close.to_numpy(dtype=float); lw = low.to_numpy(dtype=float); n = len(c)
+    sc = score.to_numpy(dtype=float)
+    edge = np.full(n, np.nan); low3 = np.full(n, np.nan)
     cs = np.concatenate([[0], np.cumsum(c)])
     for t in range(n - horizon):
         edge[t] = (cs[t + horizon + 1] - cs[t + 1]) / horizon / c[t] - 1
-    fwd1y = close.shift(-long_h) / close - 1
-    d = pd.DataFrame({"score": score.to_numpy(), "edge": edge, "fwd1y": fwd1y.to_numpy()}).dropna(subset=["score", "edge"])
+        low3[t] = float(lw[t + 1:t + horizon + 1].min() < c[t] * 0.97)
+    fwd1y = np.r_[c[long_h:] / c[:-long_h] - 1, np.full(long_h, np.nan)]
+    d = pd.DataFrame({"score": sc, "edge": edge, "low3": low3, "fwd1y": fwd1y}).dropna(subset=["score", "edge"])
     def stats(m):
         return {"n": int(len(m)),
                 "edge": float(m["edge"].mean() * 100) if len(m) else None,
+                "p_low3": float(m["low3"].mean() * 100) if len(m) else None,
                 "fwd1y": float(m["fwd1y"].dropna().mean() * 100) if m["fwd1y"].notna().any() else None}
     rows = []
     for lo in range(0, 100, 20):
         hi = lo + 20
         m = d[(d["score"] >= lo) & ((d["score"] < hi) if hi < 100 else (d["score"] <= 100))]
         rows.append({"bucket": f"{lo}–{hi}", "lo": lo, **stats(m)})
-    # 每年平均成本比較
-    years = {}
-    sc = score.to_numpy(dtype=float)
-    yrs = pd.to_datetime(dates).dt.year.to_numpy()
-    for t in range(0, n, 5):
-        if not np.isfinite(sc[t]):
-            continue
-        mult = 2.0 if sc[t] >= 60 else 0.5 if sc[t] < 40 else 1.0
-        y = years.setdefault(int(yrs[t]), [0.0, 0.0, 0.0, 0.0])
-        y[0] += 1; y[1] += 1 / c[t]; y[2] += mult; y[3] += mult / c[t]
-    dca = [{"year": y, "diff": ((v[2] / v[3]) / (v[0] / v[1]) - 1) * 100} for y, v in sorted(years.items()) if v[0] >= 20]
-    return {"horizon": horizon, "long_h": long_h, "rows": rows, "all": stats(d),
-            "dca": dca, "dca_mean": float(np.mean([x["diff"] for x in dca])) if dca else None,
-            "dca_wins": int(sum(x["diff"] < 0 for x in dca))}
+
+    def sim(t0, t1):
+        pool = sh = fsh = 0.0
+        for t in range(t0, t1, 5):
+            if not np.isfinite(sc[t]):
+                continue
+            pool += 1
+            want = 2.0 if sc[t] >= 60 else 0.5 if sc[t] < 40 else 1.0
+            spend = min(pool, want); pool -= spend
+            sh += spend / c[t]; fsh += 1 / c[t]
+        return (sh * c[t1] + pool) / (fsh * c[t1]) - 1 if fsh else None
+    first = int(np.argmax(np.isfinite(sc))) if np.isfinite(sc).any() else None
+    fair = None
+    if first is not None and n - first > 800:
+        full = sim(first, n - 1)
+        wins = [sim(t0, t0 + 750) for t0 in range(first, n - 750, 63)]
+        wins = [w for w in wins if w is not None]
+        fair = {"full": full * 100, "roll_mean": float(np.mean(wins) * 100), "roll_win": float(np.mean([w > 0 for w in wins]) * 100),
+                "roll_n": len(wins), "years": round((n - 1 - first) / 250, 1)}
+    return {"horizon": horizon, "long_h": long_h, "rows": rows, "all": stats(d), "fair": fair}
 
 
 def wait_or_buy(dates: pd.Series, close: pd.Series, low: pd.Series, fear: pd.Series,
@@ -294,5 +303,6 @@ def wait_or_buy(dates: pd.Series, close: pd.Series, low: pd.Series, fear: pd.Ser
 def label_for(score: float | None) -> str:
     if score is None or not np.isfinite(score):
         return "資料不足"
-    return ("難得的機會，大力加碼" if score >= 80 else "適合加碼" if score >= 60 else
-            "照常扣款" if score >= 40 else "偏貴，少量扣款" if score >= 20 else "過熱，暫緩加碼")
+    return ("極度恐慌" if score >= 80 else "恐慌" if score >= 60 else
+            "中性" if score >= 40 else "偏樂觀" if score >= 20 else "過熱")
+
