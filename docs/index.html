@@ -490,7 +490,7 @@ function buttons(el, list, onPick, initial){
       $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'受益人數',color:C('--s3'),series:s,d:0}]); cChip.timeScale().fitContent(); $('chipNote').textContent='集保每週股權分散表；開放資料只給最新一週，部署後每週累積成歷史。'; },
   };
   function none(){ clearChip(); $('lgChip').textContent='此項目暫無資料'; }
-  buttons($('chipTabs'),[['etf','0050 法人'],['market','全市場法人'],['margin','融資餘額'],['holders','受益人數']],k=>chipViews[k](),'etf'); chipViews.etf();
+  buttons($('chipTabs'),[['market','全市場法人'],['margin','融資餘額'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
 
   // ---------- 預測 ----------
   const FC=D.forecast; $('fcH').textContent=FC.horizon;
