@@ -213,7 +213,7 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["price"] = price(etf, start)
     if raw["price"] is None or raw["price"].empty:
         raw["price"] = price_yf(etf, start)
-    raw["etf_inst"] = etf_institutional(etf, start)
+    raw["etf_inst"] = None  # 0050 本身的法人買賣超主要是造市與套利，不顯示
     raw["mkt_inst"] = market_institutional(start)
     raw["margin"] = margin(etf, start)
     top = cfg["holdings"]["items"][: cfg["forward_pe_top_n"]]
