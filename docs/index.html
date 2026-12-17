@@ -395,6 +395,14 @@ function buttons(el, list, onPick, initial){
     if(window.__warnLine){ candle.removePriceLine(window.__warnLine); window.__warnLine=null; }
     if(kind==='D' && window.__warnLow) window.__warnLine = candle.createPriceLine({price:window.__warnLow, color:'#d28e05', lineStyle:2, lineWidth:1, axisLabelVisible:true, title:'前低警戒'});
     ['m0','m1','m2'].forEach(k=>ma[k].setData(line(ds,X[k])));
+    { // 日K：在價格軸上標出季線、年線目前是支撐還是壓力
+      const px=P.close[P.close.length-1];
+      [['m0',null],['m1','季線'],['m2','年線']].forEach(([k,nm])=>{
+        const v=X[k][X[k].length-1];
+        if(kind==='D' && nm && v!=null) ma[k].applyOptions({lastValueVisible:true, title:`${nm} ${v>px?'壓力':'支撐'}`});
+        else ma[k].applyOptions({lastValueVisible:false, title:''});
+      });
+    }
     Object.keys(bb).forEach(k=>bb[k].setData(line(ds,X[k])));
     vol.setData(ds.map((t,i)=>({time:t,value:P.volume[i],color:(P.close[i]>=P.open[i])?'rgba(235,98,99,.6)':'rgba(10,172,35,.6)'})));
     const names=MAS[kind].map(x=>x[1]);
