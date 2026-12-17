@@ -13,6 +13,7 @@ import os
 import time
 import traceback
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -207,6 +208,76 @@ def margin_maintenance(start: str) -> pd.DataFrame:
     return pd.DataFrame({"date": df["date"], "value": df[num[0]]})
 
 
+TWSE = "https://www.twse.com.tw/rwd/zh/marginTrading"
+
+
+def _twse_json(path: str, **params):
+    params["response"] = "json"
+    r = requests.get(f"{TWSE}/{path}", params=params, headers=UA, timeout=20)
+    r.raise_for_status()
+    j = r.json()
+    if j.get("stat") != "OK":
+        raise RuntimeError(f"{path} stat={j.get('stat')}")
+    return j
+
+
+@safe
+def twse_credit(cache_csv: str, backfill_from: str = "2026-08-03") -> pd.DataFrame:
+    """證交所臺股儀表板的信用交易資料（2026/8/3 起提供）。
+
+    BFIJ3U：整體融資擔保維持率、低於門檻戶數、追繳戶數/金額、處分戶數/金額（一天一筆）
+    MI_MARGN_TREND：上市融資金額餘額（近 30 天）
+    每天跑一次，累積到 cache_csv；第一次會把 backfill_from 之後的日子補齊。
+    """
+    import time
+    cols = ["date", "keep_rate", "below_acc", "call_acc", "call_amt", "exe_acc", "exe_amt", "margin_amt"]
+    if os.path.exists(cache_csv):
+        hist = pd.read_csv(cache_csv, parse_dates=["date"])
+    else:
+        hist = pd.DataFrame(columns=cols)
+    have = set(pd.to_datetime(hist["date"]).dt.strftime("%Y%m%d")) if len(hist) else set()
+    today = pd.Timestamp.now(tz="Asia/Taipei").tz_localize(None).normalize()
+    days = pd.bdate_range(pd.Timestamp(backfill_from), today)
+    todo = [d for d in days if d.strftime("%Y%m%d") not in have][-160:]
+    rows = []
+    for d in todo:
+        try:
+            j = _twse_json("BFIJ3U", date=d.strftime("%Y%m%d"))
+        except Exception as e:  # noqa: BLE001
+            _log(f"BFIJ3U {d:%Y%m%d}: {e}")
+            time.sleep(0.4)
+            continue
+        if j.get("date") != d.strftime("%Y%m%d") or j.get("keepRate") in (None, ""):
+            time.sleep(0.4)
+            continue  # 休市或還沒公布
+        rows.append({"date": d, "keep_rate": j.get("keepRate"), "below_acc": j.get("belowAccNum"),
+                     "call_acc": j.get("callAccNum"), "call_amt": j.get("callAmt"),
+                     "exe_acc": j.get("exeAccNum"), "exe_amt": j.get("exeAmt"), "margin_amt": np.nan})
+        time.sleep(0.4)
+    if rows:
+        hist = pd.concat([hist, pd.DataFrame(rows)], ignore_index=True)
+    hist["date"] = pd.to_datetime(hist["date"])
+    try:
+        j = _twse_json("MI_MARGN_TREND", date=today.strftime("%Y%m%d"), days=30)
+        tr = pd.DataFrame(j.get("data") or [])
+        if not tr.empty:
+            tr["date"] = pd.to_datetime(tr["date"])
+            amt = tr.set_index("date")["marginAmt"].astype(float) / 1e5  # 千元 → 億元
+            hist = hist.set_index("date")
+            hist["margin_amt"] = hist["margin_amt"].astype(float)
+            for d, v in amt.items():
+                if d in hist.index:
+                    hist.loc[d, "margin_amt"] = v
+            hist = hist.reset_index()
+    except Exception as e:  # noqa: BLE001
+        _log(f"MI_MARGN_TREND: {e}")
+    hist = hist.drop_duplicates("date", keep="last").sort_values("date")
+    os.makedirs(os.path.dirname(cache_csv), exist_ok=True)
+    hist[cols].to_csv(cache_csv, index=False)
+    _log(f"信用交易儀表板：{len(hist)} 天，新增 {len(rows)}")
+    return hist[cols] if len(hist) else None
+
+
 def load_all(cfg: dict, data_dir: str) -> dict:
     etf, start = cfg["etf"], cfg["start_date"]
     raw: dict = {"mock": False}
@@ -223,5 +294,6 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["fg"] = fear_greed()
     raw["taiex"] = taiex(start)
     raw["mm"] = None  # 待找到大盤融資維持率的資料來源（FinMind 沒有這個資料集）
+    raw["credit"] = twse_credit(os.path.join(data_dir, "credit_history.csv"))
     raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
     return raw

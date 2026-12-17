@@ -56,5 +56,10 @@ def make_raw(cfg: dict, seed: int = 42) -> dict:
     tx_close = close * 600 * np.exp(rng.normal(0, 0.002, n).cumsum() * 0.1)
     taiex = pd.DataFrame({"date": dates, "high": tx_close * 1.005, "low": tx_close * 0.995, "close": tx_close})
     mm = pd.DataFrame({"date": dates, "value": 165 + 10 * np.tanh(pd.Series(np.log(close)).diff(60).fillna(0).to_numpy() * 5) + rng.normal(0, 2, n)})
-    return {"mock": True, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
+    cd = pd.bdate_range("2026-08-03", "2026-12-16")
+    credit = pd.DataFrame({"date": cd, "keep_rate": 170 + np.cumsum(rng.normal(0, 1.2, len(cd))),
+                           "below_acc": rng.integers(100, 600, len(cd)), "call_acc": rng.integers(5, 60, len(cd)),
+                           "call_amt": rng.integers(1e6, 5e7, len(cd)), "exe_acc": rng.integers(5, 40, len(cd)),
+                           "exe_amt": rng.integers(1e6, 3e7, len(cd)), "margin_amt": 4200 + np.cumsum(rng.normal(0, 15, len(cd)))})
+    return {"mock": True, "credit": credit, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
             "per": per, "fwd": fwd, "vix": vix, "fg": fg, "holders": holders}

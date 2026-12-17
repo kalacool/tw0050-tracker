@@ -114,6 +114,21 @@ def build(raw: dict, cfg: dict) -> dict:
     fdates = pd.bdate_range(last["date"] + pd.Timedelta(days=1), periods=fc_cfg["horizon"])
     fc["dates"] = _ds(fdates)
 
+    # 融資成本估算（分割後開始，避免單位問題）
+    split_start = max((s["date"] for s in cfg["splits"]), default=cfg["start_date"])
+    mcost = ind.margin_cost(dates, px["close"], px["high"], px["low"], raw.get("margin"), split_start)
+    cr = raw.get("credit")
+    credit = None
+    if cr is not None and len(cr):
+        cr = cr.sort_values("date")
+        lastc = cr.iloc[-1]
+        credit = {
+            "dates": _ds(cr["date"]),
+            "keep_rate": _ser(cr["keep_rate"].astype(float), 2),
+            "margin_amt": _ser(cr["margin_amt"].astype(float), 1),
+            "last": {k: (lastc[k] if k != "date" else lastc["date"].strftime("%Y-%m-%d")) for k in cr.columns},
+        }
+
     def tail(df, n=260):
         return None if df is None or df.empty else df.sort_values("date").iloc[-n:]
 
@@ -158,6 +173,8 @@ def build(raw: dict, cfg: dict) -> dict:
             "etf": None if ei is None else {"dates": _ds(ei["date"]), **{k: _ser(ei[k], 0) for k in ("foreign", "trust", "dealer")}},
             "market": None if mi is None else {"dates": _ds(mi["date"]), **{k: _ser(mi[k], 1) for k in ("foreign", "trust", "dealer")}},
             "margin": None if mg is None else {"dates": _ds(mg["date"]), "margin": _ser(mg["margin"], 0), "short": _ser(mg["short"], 0)},
+            "margin_cost": mcost,
+            "credit": credit,
             "holders": None if hd is None or hd.empty else {"dates": _ds(hd["date"]), "people": _ser(hd["people"], 0)},
         },
         "forecast": fc,

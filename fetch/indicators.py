@@ -306,3 +306,75 @@ def label_for(score: float | None) -> str:
     return ("極度恐慌" if score >= 80 else "恐慌" if score >= 60 else
             "中性" if score >= 40 else "偏樂觀" if score >= 20 else "過熱")
 
+
+
+# ---------- 融資成本估算 ----------
+def margin_cost(dates: pd.Series, close: pd.Series, high: pd.Series, low: pd.Series,
+                margin: pd.DataFrame | None, start: str, loan_ratio: float = 0.6,
+                call_ratio: float = 1.2) -> dict | None:
+    """估計 0050 融資的平均成本和追繳線。
+
+    方法：從 start（分割後）開始，把融資餘額當成一層層的買進。
+    餘額增加 → 新增一層，成本用當天均價 (H+L+C)/3；
+    餘額減少 → 每一層按比例減少（不知道是誰還款）。
+    追繳價 = 成本 × 融資成數 × 維持率門檻（0.6 × 1.2 = 成本的 72%）。
+    """
+    if margin is None or margin.empty:
+        return None
+    s = pd.Timestamp(start)
+    px = pd.DataFrame({"date": pd.to_datetime(dates), "tp": (high + low + close) / 3, "close": close})
+    mg = margin.drop_duplicates("date").copy()
+    mg["date"] = pd.to_datetime(mg["date"])
+    df = px.merge(mg[["date", "margin"]], on="date", how="inner")
+    df = df[(df["date"] >= s) & df["margin"].notna() & df["tp"].notna()].reset_index(drop=True)
+    if len(df) < 20:
+        return None
+    k = loan_ratio * call_ratio
+    lp, lq = [float(df["tp"].iloc[0])], [float(df["margin"].iloc[0])]
+    avg = []
+    for i in range(len(df)):
+        b, p = float(df["margin"].iloc[i]), float(df["tp"].iloc[i])
+        tot = sum(lq)
+        if i > 0:
+            if b > tot:
+                lp.append(p)
+                lq.append(b - tot)
+            elif b < tot and tot > 0:
+                f = b / tot
+                lq = [q * f for q in lq]
+        tot = sum(lq)
+        avg.append(sum(p_ * q for p_, q in zip(lp, lq)) / tot if tot > 0 else np.nan)
+    df["avg"] = avg
+    tot = sum(lq)
+    c = float(df["close"].iloc[-1])
+    ac = float(df["avg"].iloc[-1])
+    lp_a, lq_a = np.array(lp), np.array(lq)
+    under_water = float(lq_a[lp_a > c].sum() / tot * 100) if tot > 0 else None
+    # 每一層的追繳價 ≥ 今天收盤 → 這部分估計已低於門檻
+    in_call = float(lq_a[lp_a * k >= c].sum() / tot * 100) if tot > 0 else None
+    # 再跌多少，會有 10% / 25% 的融資部位碰到追繳線
+    order = np.argsort(-lp_a)
+    cum = np.cumsum(lq_a[order]) / tot if tot > 0 else np.array([])
+    def drop_for(share):
+        if not len(cum):
+            return None
+        j = int(np.searchsorted(cum, share))
+        j = min(j, len(order) - 1)
+        line = lp_a[order][j] * k
+        return (line / c - 1) * 100
+    return {
+        "start": s.strftime("%Y-%m-%d"),
+        "dates": [d.strftime("%Y-%m-%d") for d in df["date"]],
+        "avg": [round(float(x), 2) for x in df["avg"]],
+        "avg_cost": ac,
+        "est_call": ac * k,
+        "close": c,
+        "dist_avg": (c / ac - 1) * 100,
+        "dist_call": (ac * k / c - 1) * 100,
+        "under_water": under_water,
+        "in_call": in_call,
+        "drop_10": drop_for(0.10),
+        "drop_25": drop_for(0.25),
+        "balance": float(df["margin"].iloc[-1]),
+        "k": k,
+    }
