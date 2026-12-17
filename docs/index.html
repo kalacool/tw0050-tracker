@@ -473,7 +473,7 @@ function intraday(D, ctx){
   if(demo){
     // ---------- 示範模式：沒有設定 Worker 網址 ----------
     status('示範資料');
-    $('iNote').innerHTML = '目前是<b>模擬的分時資料</b>。部署 Cloudflare Worker 後，把網址填進 <code>config.json</code> 的 <code>intraday_api</code>，就會換成證交所即時報價（約延遲 5 秒）。';
+    $('iNote').innerHTML = '目前是<b>模擬的分時資料</b>（不會影響上方的真實報價）。部署 Cloudflare Worker 後，把網址填進 <code>config.json</code> 的 <code>intraday_api</code>，就會換成證交所即時報價（約延遲 5 秒）。';
     const t = nowTpe(); const ymd = t.ymd; const prev = O.close[N-1];
     let seed = 7; const rnd = ()=>{ seed=(seed*16807)%2147483647; return seed/2147483647-0.5; };
     const endHm = isSession(t) ? t.hm : '13:30';
@@ -482,12 +482,12 @@ function intraday(D, ctx){
       bars.push({t:m,o:p,h:p,l:p,c:+p.toFixed(2),v}); }
     const mk = () => { const hi=Math.max(...bars.map(b=>b.c)), lo=Math.min(...bars.map(b=>b.c)); const last=bars[bars.length-1];
       return {date:ymd, price:last.c, open:bars[0].c, high:hi, low:lo, volume:last.v, prevClose:prev, change:last.c-prev, changePct:(last.c/prev-1)*100}; };
-    draw({date:ymd, prevClose:prev, bars}); liveQuote(mk(), `示範 · ${isSession(t)?'盤中 '+t.hms:'收盤'}`);
+    draw({date:ymd, prevClose:prev, bars}); if(D.meta.mock) liveQuote(mk(), `示範 · ${isSession(t)?'盤中 '+t.hms:'收盤'}`);
     $('iUpd').textContent = isSession(t)? '每 5 秒模擬更新' : '';
     if(isSession(t)) setInterval(()=>{ const n=nowTpe(); if(!isSession(n)) return; const last=bars[bars.length-1];
       const c=+(last.c*(1+rnd()*0.0012)).toFixed(2);
       if(n.hm===last.t){ last.c=c; last.v+=Math.round(150*Math.abs(rnd())*2); } else bars.push({t:n.hm,o:c,h:c,l:c,c,v:last.v+400});
-      draw({date:ymd, prevClose:prev, bars}); liveQuote(mk(), '示範 · 盤中 '+n.hms); }, 5000);
+      draw({date:ymd, prevClose:prev, bars}); if(D.meta.mock) liveQuote(mk(), '示範 · 盤中 '+n.hms); }, 5000);
     return;
   }
 
