@@ -231,6 +231,66 @@ def signal_backtest(close: pd.Series, dates: pd.Series, score: pd.Series, horizo
             "dca_wins": int(sum(x["diff"] < 0 for x in dca))}
 
 
+def wait_or_buy(dates: pd.Series, close: pd.Series, low: pd.Series, fear: pd.Series,
+                horizons=(5, 10, 20), levels=(1, 2, 3, 5, 8), min_n=30):
+    """今天買 vs 再等幾天：從歷史挑出「恐慌程度 + 當天漲跌」跟今天相似的日子，統計之後的走勢。"""
+    c = close.to_numpy(float); l = low.to_numpy(float); n = len(c)
+    ret = np.r_[np.nan, c[1:] / c[:-1] - 1]
+    fz = fear.to_numpy(float)
+    fb = lambda v: None if not np.isfinite(v) else min(4, int(v // 20))            # noqa: E731
+    rb = lambda r: None if not np.isfinite(r) else (0 if r <= -0.03 else 1 if r <= -0.01 else 2 if r < 0.01 else 3 if r < 0.03 else 4)  # noqa: E731
+    fnames = ["極度樂觀", "樂觀", "中性", "恐慌", "極度恐慌"]
+    rnames = ["大跌 3% 以上", "跌 1–3%", "平盤附近", "漲 1–3%", "大漲 3% 以上"]
+    T = n - 1
+    f0, r0 = fb(fz[T]), rb(ret[T])
+    hmax = max(horizons)
+    cand = np.arange(1, n - 1)
+
+    def pick(use_r):
+        m = np.array([fb(fz[t]) == f0 and (not use_r or rb(ret[t]) == r0) for t in cand]) if f0 is not None else np.zeros(len(cand), bool)
+        return cand[m]
+    sel, label = pick(True), f"台股恐慌「{fnames[f0]}」且當天{rnames[r0]}" if f0 is not None and r0 is not None else "資料不足"
+    if len(sel[sel < n - hmax]) < min_n and f0 is not None:
+        sel, label = pick(False), f"台股恐慌「{fnames[f0]}」"
+
+    def stats(idx):
+        rows = []
+        for h in horizons:
+            ii = idx[idx < n - h]
+            if len(ii) == 0:
+                rows.append({"h": h, "n": 0}); continue
+            mins = np.array([l[t + 1:t + h + 1].min() / c[t] - 1 for t in ii])
+            end = np.array([c[t + h] / c[t] - 1 for t in ii])
+            rows.append({"h": h, "n": int(len(ii)),
+                         "p_any": float((mins < 0).mean() * 100), "p2": float((mins < -0.02).mean() * 100),
+                         "p5": float((mins < -0.05).mean() * 100), "med_low": float(np.median(mins) * 100),
+                         "p_higher": float((end > 0).mean() * 100), "avg_wait": float(end.mean() * 100)})
+        return rows
+    lv = []
+    ii = sel[sel < n - 10]
+    for pct in levels:
+        row = {"pct": pct, "price": float(c[T] * (1 - pct / 100))}
+        for h in horizons:
+            jj = sel[sel < n - h]
+            row[f"fill{h}"] = float(np.mean([l[t + 1:t + h + 1].min() <= c[t] * (1 - pct / 100) for t in jj]) * 100) if len(jj) else None
+        lv.append(row)
+    sim = []
+    last_t = None
+    for t in sel[::-1]:
+        if t >= T - 2: continue
+        if last_t is not None and last_t - t < 5: continue
+        last_t = t
+        h = min(20, n - 1 - t)
+        if h < 1: continue
+        mn = l[t + 1:t + h + 1].min() / c[t] - 1
+        sim.append({"date": pd.Timestamp(dates.iloc[t]).strftime("%Y-%m-%d"), "ret": float(ret[t] * 100), "fear": float(fz[t]),
+                    "min20": float(mn * 100), "r20": float((c[t + 20] / c[t] - 1) * 100) if t + 20 < n else None})
+        if len(sim) >= 8: break
+    return {"date": pd.Timestamp(dates.iloc[T]).strftime("%Y-%m-%d"), "close": float(c[T]), "ret": float(ret[T] * 100),
+            "fear": float(fz[T]) if np.isfinite(fz[T]) else None, "label": label, "n": int(len(sel[sel < n - hmax])),
+            "rows": stats(sel), "base": stats(cand), "levels": lv, "similar": sim}
+
+
 def label_for(score: float | None) -> str:
     if score is None or not np.isfinite(score):
         return "資料不足"

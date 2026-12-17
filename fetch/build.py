@@ -98,6 +98,8 @@ def build(raw: dict, cfg: dict) -> dict:
     # 台股恐慌指數
     twf, twf_pct, twf_raw = ind.tw_fear(dates, raw.get("taiex"), raw.get("mm"))
 
+    wait = ind.wait_or_buy(dates, px["close"], px["low"], twf)
+
     sig_in = pd.DataFrame({"close": px["close"], "vix": vix_s, "pe": pe, "tw_fear": twf})
     sig = ind.signal(sig_in, cfg["signal_weights"])
     bt = ind.signal_backtest(px["close"], dates, sig["score"], 60)
@@ -159,6 +161,7 @@ def build(raw: dict, cfg: dict) -> dict:
             "holders": None if hd is None or hd.empty else {"dates": _ds(hd["date"]), "people": _ser(hd["people"], 0)},
         },
         "forecast": fc,
+        "wait": wait,
         "signal": {
             "score": score_now, "label": ind.label_for(score_now), "weights": cfg["signal_weights"],
             "sub": {k: sig[k].iloc[-1] for k in cfg["signal_weights"]},
