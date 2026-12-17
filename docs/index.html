@@ -181,6 +181,7 @@
       <h2>籌碼</h2>
       <div class="toolbar" id="chipTabs"></div>
       <div class="toolbar" id="chipSub"></div>
+      <div class="stats" id="chipStats"></div>
       <div class="legend" id="lgChip"></div>
       <div id="chChip" class="ch" style="height:240px"></div>
       <div class="note" id="chipNote"></div>
@@ -491,14 +492,43 @@ function buttons(el, list, onPick, initial){
   }
   const chipViews = {
     etf:()=>{ if(!CH.etf) return none(); instView(CH.etf,'張'); $('chipNote').textContent='0050 本身的三大法人買賣超。'; },
-    market:()=>{ if(!CH.market) return none(); instView(CH.market,'億元'); $('chipNote').textContent='全市場三大法人買賣超；外資＋投信近 5 日合計也是「籌碼」子分數的來源。'; },
-    margin:()=>{ $('chipSub').innerHTML=''; clearChip(); if(!CH.margin) return none(); const s=L(cChip,C('--s1'),{priceFormat:{type:'volume'}}); s.setData(line(CH.margin.dates,CH.margin.margin)); chipS.push(s);
-      $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'融資餘額（張）',color:C('--s1'),series:s,d:0}]); cChip.timeScale().fitContent(); $('chipNote').textContent='融資快速增加通常代表散戶追價。'; },
-    holders:()=>{ $('chipSub').innerHTML=''; clearChip(); if(!CH.holders) return none(); const s=L(cChip,C('--s3'),{priceFormat:{type:'volume'}}); s.setData(line(CH.holders.dates,CH.holders.people)); chipS.push(s);
+    market:()=>{ $('chipStats').innerHTML=''; if(!CH.market) return none(); instView(CH.market,'億元'); $('chipNote').textContent='全市場三大法人買賣超；外資＋投信近 5 日合計也是「籌碼」子分數的來源。'; },
+    margin:()=>{ clearChip(); if(!CH.margin) return none();
+      const MC=CH.margin_cost;
+      $('chipStats').innerHTML = MC ? `<div>估計融資平均成本<b>${fmt(MC.avg_cost,2)}</b><span style="color:var(--text-3)">收盤 ${fmt(MC.close,2)}（${MC.dist_avg>=0?'高於':'低於'}成本 ${fmt(Math.abs(MC.dist_avg),1)}%）</span></div>`+
+        `<div>估計平均追繳線<b>${fmt(MC.est_call,2)}</b><span style="color:var(--text-3)">距收盤 ${fmt(MC.dist_call,1)}%</span></div>`+
+        `<div>融資部位虧損中<b>${fmt(MC.under_water,0)}%</b><span style="color:var(--text-3)">成本高於收盤的比例</span></div>`+
+        `<div>再跌多少有 1/4 碰到追繳<b>${fmt(MC.drop_25,1)}%</b><span style="color:var(--text-3)">1/10：${fmt(MC.drop_10,1)}%</span></div>` : '';
+      const pick=k=>{ clearChip(); $('lgChip').innerHTML='';
+        if(k==='bal'){ const s=L(cChip,C('--s1'),{priceFormat:{type:'volume'}}); s.setData(line(CH.margin.dates,CH.margin.margin)); chipS.push(s);
+          legend($('lgChip'),cChip,[{name:'融資餘額（張）',color:C('--s1'),series:s,d:0}]); cChip.timeScale().fitContent();
+          $('chipNote').textContent='融資快速增加通常代表散戶追價。下跌時融資反而增加，代表有人用借來的錢攤平。'; }
+        else { if(!MC) return none(); const idx=new Set(MC.dates); const cl=dates.map((d,i)=>idx.has(d)?D.ohlc.close[i]:null);
+          const p=L(cChip,C('--text'),{lineWidth:1.5}); p.setData(line(dates,cl)); chipS.push(p);
+          const a=L(cChip,C('--s4'),{lineWidth:2}); a.setData(line(MC.dates,MC.avg)); chipS.push(a);
+          const c=L(cChip,C('--down'),{lineWidth:1.5,lineStyle:2}); c.setData(line(MC.dates,MC.avg.map(v=>v==null?null:v*MC.k))); chipS.push(c);
+          legend($('lgChip'),cChip,[{name:'0050 收盤',color:C('--text'),series:p},{name:'融資平均成本（估）',color:C('--s4'),series:a},{name:'平均追繳線（估）',color:C('--down'),series:c}]);
+          cChip.timeScale().fitContent();
+          $('chipNote').innerHTML=`估算方式：從 ${MC.start}（分割後）開始，融資餘額增加的部分用當天均價記成本，減少時每一層按比例扣掉；追繳線 = 成本 × 融資成數 60% × 維持率門檻 120% = 成本的 ${Math.round(MC.k*100)}%。<br>`+
+            '⚠ 證交所提醒：實際上券商是看「整戶」維持率，同一帳戶的其他股票、追加的擔保品都會影響，所以這種只看單一檔的估算無法反映真正的斷頭風險，只能當作大概的參考。'; }
+      };
+      buttons($('chipSub'),[['cost','平均成本 / 追繳線'],['bal','融資餘額']],pick,'cost'); pick('cost'); },
+    keep:()=>{ $('chipSub').innerHTML=''; clearChip(); const CR=CH.credit; if(!CR) return none(); const l=CR.last;
+      const yi=v=>v==null?'—':(v/1e8>=1?fmt(v/1e8,2)+' 億':fmt(v/1e4,0)+' 萬');
+      $('chipStats').innerHTML=`<div>整體融資維持率<b>${fmt(l.keep_rate,1)}%</b><span style="color:var(--text-3)">${l.date}</span></div>`+
+        `<div>低於門檻戶數<b>${fmt(l.below_acc,0)}</b></div><div>追繳<b>${fmt(l.call_acc,0)} 戶</b><span style="color:var(--text-3)">${yi(l.call_amt)}</span></div>`+
+        `<div>處分（斷頭）<b>${fmt(l.exe_acc,0)} 戶</b><span style="color:var(--text-3)">${yi(l.exe_amt)}</span></div>`+
+        (l.margin_amt!=null?`<div>上市融資餘額<b>${fmt(l.margin_amt,0)} 億</b></div>`:'');
+      const s=L(cChip,C('--s2')); s.setData(line(CR.dates,CR.keep_rate)); chipS.push(s);
+      s.createPriceLine({price:166,color:'#5a6b7a',lineStyle:2,lineWidth:1,title:'166 解除追繳'});
+      s.createPriceLine({price:120,color:'#7a3b3b',lineStyle:2,lineWidth:1,title:'120 追繳門檻'});
+      $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'全市場融資維持率 %',color:C('--s2'),series:s,d:1}]); cChip.timeScale().fitContent();
+      $('chipNote').innerHTML='來源：證交所臺股儀表板（2026/8/3 起才有資料，網站每天累積）。這是全市場所有融資戶的平均，數字越低代表越多人接近被追繳；但平均值高不代表沒人危險，要一起看追繳和處分戶數。<br>追繳門檻 2026/11/24 起從 130% 調降為 120%。'; },
+    holders:()=>{ $('chipSub').innerHTML=''; $('chipStats').innerHTML=''; clearChip(); if(!CH.holders) return none(); const s=L(cChip,C('--s3'),{priceFormat:{type:'volume'}}); s.setData(line(CH.holders.dates,CH.holders.people)); chipS.push(s);
       $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'受益人數',color:C('--s3'),series:s,d:0}]); cChip.timeScale().fitContent(); $('chipNote').textContent='集保每週股權分散表；開放資料只給最新一週，部署後每週累積成歷史。'; },
   };
   function none(){ clearChip(); $('lgChip').textContent='此項目暫無資料'; }
-  buttons($('chipTabs'),[['market','全市場法人'],['margin','融資餘額'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
+  buttons($('chipTabs'),[['market','全市場法人'],['margin','0050 融資'],['keep','大盤維持率'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
 
   // ---------- 預測 ----------
   const FC=D.forecast; $('fcH').textContent=FC.horizon;
@@ -530,7 +560,7 @@ function buttons(el, list, onPick, initial){
 
   intraday(D, {dates, O, I, N});
 
-  $('foot').innerHTML = `資料更新：${D.meta.generated}（最後交易日 ${D.meta.last_date}）。來源：FinMind（行情、法人、融資券、個股本益比）、Yahoo Finance（VIX、Forward PE）、CNN Fear &amp; Greed、集保結算所。<br>
+  $('foot').innerHTML = `資料更新：${D.meta.generated}（最後交易日 ${D.meta.last_date}）。來源：FinMind（行情、法人、融資券、個股本益比）、Yahoo Finance（VIX、Forward PE）、CNN Fear &amp; Greed、集保結算所、證交所臺股儀表板（融資維持率）。<br>
     本工具只供個人研究，訊號與預測都是統計模型，不構成投資建議。樣本天數少的分數區間，回測結果參考價值有限。`;
 })();
 
