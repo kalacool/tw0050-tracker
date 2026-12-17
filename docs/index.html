@@ -89,7 +89,7 @@
       <div class="chips" id="qchips"></div>
     </div>
     <div class="card sig">
-      <div class="name" style="color:var(--text-2);font-size:13px">加碼時機指數（0–100）</div>
+      <div class="name" style="color:var(--text-2);font-size:13px">進場環境指數（0–100）</div>
       <div><span class="score" id="sscore"></span><span class="lbl" id="slbl"></span></div>
       <div class="meter" id="smeter"></div>
       <div class="subs" id="ssubs"></div>
@@ -196,7 +196,7 @@
       <div id="chFc" class="ch" style="height:260px"></div>
     </div>
     <div class="card">
-      <h2>加碼時機指數：歷史與回測</h2>
+      <h2>進場環境指數：歷史與回測</h2>
       <div class="sub" id="btSub"></div>
       <div class="legend" id="lgSig"></div>
       <div id="chSig" class="ch" style="height:170px"></div>
@@ -305,9 +305,11 @@ function buttons(el, list, onPick, initial){
   $('slbl').textContent = S.label;
   const segC = ['#6b2a2b','#5a4a1c','#3a3b3f','#1f4a3a','#145b3a'];
   $('smeter').innerHTML = [0,1,2,3,4].map(i=>`<span style="background:${S.score!=null&&Math.min(4,Math.floor(S.score/20))===i? ['#eb6263','#d28e05','#9c9c9c','#00a888','#0aac23'][i]:segC[i]}"></span>`).join('');
-  { const cb=S.current_bucket, B0=S.backtest;
-    $('sOdds').innerHTML = (cb && cb.n>=30 ? `歷史上分數在 ${cb.bucket} 時，當天買進平均比接下來 3 個月的均價 <b style="color:var(--text)">${cb.edge>=0?'便宜':'貴'} ${fmt(Math.abs(cb.edge),1)}%</b>，一年後平均報酬 ${sgn(cb.fwd1y,0)}%（全部日子平均：便宜 ${fmt(B0.all.edge,1)}%、一年 ${sgn(B0.all.fwd1y,0)}%）。` : '')
-      + (B0.dca_mean!=null ? `<br>照這個指數調整扣款（≥60 扣兩倍、<40 扣半倍），過去 ${B0.dca.length} 年有 ${B0.dca_wins} 年的平均成本比固定扣款低，平均 ${sgn(B0.dca_mean,2)}%。` : ''); }
+  { const cb=S.current_bucket, B0=S.backtest, F=B0.fair;
+    $('sOdds').innerHTML = (S.desc ? `<span style="color:var(--text)">${S.desc}。</span>` : '')
+      + (cb && cb.n>=30 ? `之後 60 天內再跌 3% 以上的機率 ${fmt(cb.p_low3,0)}%（所有日子 ${fmt(B0.all.p_low3,0)}%）。` : '')
+      + `<br>這個指數描述的是市場狀態，不是買賣訊號`
+      + (F ? `：用它調整扣款金額（≥60 扣兩倍、<40 扣半倍），過去 ${F.years} 年的財富比固定定期定額 <b style="color:var(--text)">${sgn(F.full,1)}%</b>，滾動 3 年只有 ${fmt(F.roll_win,0)}% 的期間贏。` : '。'); }
   $('ssubs').innerHTML = Object.keys(S.weights).map(k=>{
     const v=S.sub[k]; return `<span>${names[k]} ${Math.round(S.weights[k]*100)}%</span><div class="bar"><i style="width:${v??0}%"></i></div><span class="v">${v==null?'—':Math.round(v)}</span>`;}).join('');
 
@@ -499,15 +501,15 @@ function buttons(el, list, onPick, initial){
 
   // ---------- 訊號歷史 & 回測 ----------
   const B=S.backtest;
-  $('btSub').textContent = `分數越高＝越適合加碼。下表依當天分數分組：當天買進跟接下來 ${B.horizon} 個交易日的均價比（正值＝當天比較便宜），以及一年後的報酬`;
+  $('btSub').textContent = `分數越高＝越恐慌、估值越不貴，長期進場環境越好。下表依當天分數分組統計之後的表現；注意分數高的時候短期反而常常再跌`;
   const cSig = LightweightCharts.createChart($('chSig'), baseOpts());
   const ss=L(cSig,C('--s1')); ss.setData(line(dates,S.history));
   [20,40,60,80].forEach(p=>ss.createPriceLine({price:p,color:'#3a3b3f',lineStyle:2,lineWidth:1}));
-  legend($('lgSig'), cSig, [{name:'加碼時機指數',color:C('--s1'),series:ss,d:0}]);
+  legend($('lgSig'), cSig, [{name:'進場環境指數',color:C('--s1'),series:ss,d:0}]);
   showLast(cSig,dates,750);
-  $('btTbl').innerHTML = `<tr><th>分數區間</th><th>樣本天數</th><th>當天 vs 之後3個月均價</th><th>一年後報酬</th></tr>` +
-    [...B.rows, {bucket:'全部', ...B.all}].map(r=>`<tr${r.bucket==='全部'?' style="color:var(--text-2)"':''}><td>${r.bucket}</td><td>${fmt(r.n,0)}</td><td>${r.edge==null?'—':(r.edge>=0?'便宜 ':'貴 ')+fmt(Math.abs(r.edge),1)+'%'}</td><td class="${cls(r.fwd1y)}">${sgn(r.fwd1y,1)}%</td></tr>`).join('') +
-    (B.dca && B.dca.length ? `<tr><td colspan="4" style="text-align:left;color:var(--text-2);padding-top:10px">照指數調整扣款 vs 固定扣款，每年平均成本差（負＝比較省）：<br>${B.dca.map(x=>`<span style="display:inline-block;margin:3px 10px 0 0">${x.year} <b class="${x.diff<0?'down':'up'}">${sgn(x.diff,1)}%</b></span>`).join('')}</td></tr>` : '');
+  $('btTbl').innerHTML = `<tr><th>分數區間</th><th>樣本天數</th><th>一年後報酬</th><th>60天內再跌3%+</th><th>當天 vs 之後3個月均價</th></tr>` +
+    [...B.rows, {bucket:'全部', ...B.all}].map(r=>`<tr${r.bucket==='全部'?' style="color:var(--text-2)"':''}><td>${r.bucket}</td><td>${fmt(r.n,0)}</td><td class="${cls(r.fwd1y)}">${sgn(r.fwd1y,1)}%</td><td>${fmt(r.p_low3,0)}%</td><td>${r.edge==null?'—':(r.edge>=0?'便宜 ':'貴 ')+fmt(Math.abs(r.edge),1)+'%'}</td></tr>`).join('') +
+    (B.fair ? `<tr><td colspan="5" style="text-align:left;color:var(--text-2);padding-top:10px">公平比較（每週存一樣多的錢，沒扣的錢以現金計）：照指數調整扣款 vs 固定定期定額，${B.fair.years} 年下來財富差 <b class="${cls(B.fair.full)}">${sgn(B.fair.full,1)}%</b>；滾動 3 年平均 ${sgn(B.fair.roll_mean,1)}%，勝率 ${fmt(B.fair.roll_win,0)}%（${B.fair.roll_n} 個區間）。</td></tr>` : '');
 
   intraday(D, {dates, O, I, N});
 
