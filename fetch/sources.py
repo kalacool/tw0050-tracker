@@ -1,0 +1,198 @@
+"""抓原始資料。每個函式都回傳欄位統一的 DataFrame，失敗時回傳 None（不讓整個流程掛掉）。
+
+資料來源：
+  FinMind  https://finmindtrade.com  （行情、法人、融資券、個股本益比）。可設環境變數 FINMIND_TOKEN 提高額度。
+  yfinance （美股 VIX、成分股 forward PE、行情備援）
+  CNN Fear & Greed（非官方端點）
+  集保 TDCC 開放資料（股權分散表 → 受益人數，只有最新一週，靠每週累積成歷史）
+"""
+from __future__ import annotations
+
+import io
+import os
+import time
+import traceback
+
+import pandas as pd
+import requests
+
+FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
+UA = {"User-Agent": "Mozilla/5.0 (tw0050-tracker)"}
+
+
+def _log(msg):
+    print(f"[sources] {msg}", flush=True)
+
+
+def safe(fn):
+    def wrap(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except Exception as e:  # noqa: BLE001
+            _log(f"{fn.__name__} 失敗：{e}")
+            traceback.print_exc()
+            return None
+    wrap.__name__ = fn.__name__
+    return wrap
+
+
+def finmind(dataset: str, data_id: str | None, start: str) -> pd.DataFrame:
+    params = {"dataset": dataset, "start_date": start}
+    if data_id:
+        params["data_id"] = data_id
+    tok = os.environ.get("FINMIND_TOKEN")
+    if tok:
+        params["token"] = tok
+    for attempt in range(3):
+        r = requests.get(FINMIND_URL, params=params, timeout=60)
+        if r.status_code == 200:
+            j = r.json()
+            if j.get("status") == 200:
+                df = pd.DataFrame(j.get("data", []))
+                if not df.empty:
+                    df["date"] = pd.to_datetime(df["date"])
+                return df
+            raise RuntimeError(f"FinMind {dataset}: {j.get('msg')}")
+        time.sleep(3 * (attempt + 1))
+    r.raise_for_status()
+    return pd.DataFrame()
+
+
+# ---------- 行情 ----------
+@safe
+def price(etf: str, start: str) -> pd.DataFrame:
+    df = finmind("TaiwanStockPrice", etf, start)
+    if df is None or df.empty:
+        raise RuntimeError("FinMind 無行情")
+    out = pd.DataFrame({
+        "date": df["date"], "open": df["open"], "high": df["max"], "low": df["min"],
+        "close": df["close"], "volume": df["Trading_Volume"] / 1000.0,  # 張
+    })
+    return out[out["close"] > 0].sort_values("date").reset_index(drop=True)
+
+
+@safe
+def price_yf(etf: str, start: str) -> pd.DataFrame:
+    import yfinance as yf
+    h = yf.Ticker(f"{etf}.TW").history(start=start, auto_adjust=False, actions=False)
+    h = h.reset_index()
+    h["Date"] = pd.to_datetime(h["Date"]).dt.tz_localize(None).dt.normalize()
+    return pd.DataFrame({"date": h["Date"], "open": h["Open"], "high": h["High"], "low": h["Low"],
+                         "close": h["Close"], "volume": h["Volume"] / 1000.0})
+
+
+# ---------- 法人 ----------
+def _inst_pivot(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["net"] = df["buy"] - df["sell"]
+    p = df.pivot_table(index="date", columns="name", values="net", aggfunc="sum").fillna(0)
+    g = lambda *cols: sum(p[c] for c in cols if c in p.columns)  # noqa: E731
+    out = pd.DataFrame({
+        "foreign": g("Foreign_Investor", "Foreign_Dealer_Self"),
+        "trust": g("Investment_Trust"),
+        "dealer": g("Dealer_self", "Dealer_Hedging"),
+    }).reset_index()
+    return out
+
+
+@safe
+def etf_institutional(etf: str, start: str) -> pd.DataFrame:
+    df = finmind("TaiwanStockInstitutionalInvestorsBuySell", etf, start)
+    out = _inst_pivot(df)
+    out[["foreign", "trust", "dealer"]] /= 1000.0  # 張
+    return out
+
+
+@safe
+def market_institutional(start: str) -> pd.DataFrame:
+    df = finmind("TaiwanStockTotalInstitutionalInvestors", None, start)
+    out = _inst_pivot(df)
+    out[["foreign", "trust", "dealer"]] /= 1e8  # 億元
+    return out
+
+
+@safe
+def margin(etf: str, start: str) -> pd.DataFrame:
+    df = finmind("TaiwanStockMarginPurchaseShortSale", etf, start)
+    return pd.DataFrame({"date": df["date"], "margin": df["MarginPurchaseTodayBalance"],
+                         "short": df["ShortSaleTodayBalance"]})
+
+
+# ---------- 評價 ----------
+@safe
+def stock_per(code: str, start: str) -> pd.DataFrame:
+    df = finmind("TaiwanStockPER", code, start)
+    return pd.DataFrame({"date": df["date"], "per": pd.to_numeric(df["PER"], errors="coerce")})
+
+
+@safe
+def forward_pe(code: str) -> dict:
+    """先找台股代號在 Yahoo 的分析師 forward PE，台積電找不到時改用 TSM ADR。"""
+    import yfinance as yf
+    cands = [f"{code}.TW"] + (["TSM"] if code == "2330" else [])
+    for t in cands:
+        info = yf.Ticker(t).info or {}
+        fpe = info.get("forwardPE")
+        if fpe and 0 < fpe < 500:
+            return {"fwd_pe": float(fpe), "trail_pe": info.get("trailingPE"), "src": f"Yahoo {t}"}
+    return {"fwd_pe": None, "trail_pe": None, "src": "無"}
+
+
+# ---------- 情緒 ----------
+@safe
+def vix(start: str) -> pd.DataFrame:
+    import yfinance as yf
+    h = yf.Ticker("^VIX").history(start=start).reset_index()
+    h["Date"] = pd.to_datetime(h["Date"]).dt.tz_localize(None).dt.normalize()
+    return pd.DataFrame({"date": h["Date"], "value": h["Close"]})
+
+
+@safe
+def fear_greed() -> pd.DataFrame:
+    r = requests.get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata",
+                     headers=UA, timeout=30)
+    r.raise_for_status()
+    pts = r.json()["fear_and_greed_historical"]["data"]
+    df = pd.DataFrame(pts)
+    df["date"] = pd.to_datetime(df["x"], unit="ms").dt.normalize()
+    return df.rename(columns={"y": "value"})[["date", "value"]].drop_duplicates("date", keep="last")
+
+
+# ---------- 籌碼：受益人數 ----------
+@safe
+def tdcc_holders(etf: str, history_csv: str) -> pd.DataFrame:
+    """集保每週股權分散表只給最新一週；把它附加到 history_csv 累積成歷史。"""
+    r = requests.get("https://opendata.tdcc.com.tw/getOD.ashx?id=1-5", headers=UA, timeout=60)
+    r.raise_for_status()
+    raw = pd.read_csv(io.StringIO(r.content.decode("utf-8-sig")), dtype=str)
+    raw.columns = [c.strip() for c in raw.columns]
+    row = raw[(raw["證券代號"].str.strip() == etf) & (raw["持股分級"].str.strip() == "17")]
+    hist = pd.read_csv(history_csv, parse_dates=["date"]) if os.path.exists(history_csv) \
+        else pd.DataFrame(columns=["date", "people"])
+    if not row.empty:
+        d = pd.to_datetime(row.iloc[0]["資料日期"].strip(), format="%Y%m%d")
+        people = int(row.iloc[0]["人數"].replace(",", ""))
+        hist = pd.concat([hist, pd.DataFrame([{"date": d, "people": people}])])
+        hist["date"] = pd.to_datetime(hist["date"])
+        hist = hist.drop_duplicates("date", keep="last").sort_values("date")
+        os.makedirs(os.path.dirname(history_csv), exist_ok=True)
+        hist.to_csv(history_csv, index=False)
+    return hist
+
+
+def load_all(cfg: dict, data_dir: str) -> dict:
+    etf, start = cfg["etf"], cfg["start_date"]
+    raw: dict = {"mock": False}
+    raw["price"] = price(etf, start)
+    if raw["price"] is None or raw["price"].empty:
+        raw["price"] = price_yf(etf, start)
+    raw["etf_inst"] = etf_institutional(etf, start)
+    raw["mkt_inst"] = market_institutional(start)
+    raw["margin"] = margin(etf, start)
+    top = cfg["holdings"]["items"][: cfg["forward_pe_top_n"]]
+    raw["per"] = {h["code"]: stock_per(h["code"], start) for h in top}
+    raw["fwd"] = {h["code"]: forward_pe(h["code"]) for h in top}
+    raw["vix"] = vix(start)
+    raw["fg"] = fear_greed()
+    raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
+    return raw
