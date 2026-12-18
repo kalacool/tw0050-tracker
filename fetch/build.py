@@ -99,6 +99,11 @@ def build(raw: dict, cfg: dict) -> dict:
     twf, twf_pct, twf_raw = ind.tw_fear(dates, raw.get("taiex"), raw.get("mm"))
 
     wait = ind.wait_or_buy(dates, px["close"], px["low"], twf)
+    try:
+        fflow = ind.foreign_flow(dates, px["close"], px["low"], raw.get("mkt_inst"), raw.get("fut_inst"))
+    except Exception as e:  # noqa: BLE001
+        print("foreign_flow 失敗：", e)
+        fflow = None
     if wait is not None:
         wait["rebound"] = ind.rebound_volume(dates, px["close"], px["low"], px["volume"])
 
@@ -176,6 +181,7 @@ def build(raw: dict, cfg: dict) -> dict:
             "market": None if mi is None else {"dates": _ds(mi["date"]), **{k: _ser(mi[k], 1) for k in ("foreign", "trust", "dealer")}},
             "margin": None if mg is None else {"dates": _ds(mg["date"]), "margin": _ser(mg["margin"], 0), "short": _ser(mg["short"], 0)},
             "margin_cost": mcost,
+            "foreign_flow": fflow,
             "credit": credit,
             "holders": None if hd is None or hd.empty else {"dates": _ds(hd["date"]), "people": _ser(hd["people"], 0)},
         },

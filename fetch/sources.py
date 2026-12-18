@@ -113,6 +113,21 @@ def market_institutional(start: str) -> pd.DataFrame:
 
 
 @safe
+def futures_inst(start: str) -> pd.DataFrame:
+    """台指期（TX）外資未平倉淨部位（口）：多方未平倉 − 空方未平倉。"""
+    df = finmind("TaiwanFuturesInstitutionalInvestors", "TX", start)
+    inv_col = next(c for c in df.columns if "institutional" in c.lower() or "name" in c.lower())
+    _log(f"期貨法人欄位：{list(df.columns)}；身分：{sorted(df[inv_col].astype(str).unique())}")
+    f = df[df[inv_col].astype(str).str.contains("外資|Foreign", case=False, regex=True)]
+    lo = next(c for c in df.columns if c.startswith("long_open_interest_balance_volume"))
+    sh = next(c for c in df.columns if c.startswith("short_open_interest_balance_volume"))
+    out = f.groupby("date")[[lo, sh]].sum().reset_index()
+    out["net"] = pd.to_numeric(out[lo]) - pd.to_numeric(out[sh])
+    _log(f"外資台指期淨部位：{len(out)} 天，最新 {out['date'].iloc[-1].date()} {int(out['net'].iloc[-1]):,} 口")
+    return out[["date", "net"]]
+
+
+@safe
 def margin(etf: str, start: str) -> pd.DataFrame:
     df = finmind("TaiwanStockMarginPurchaseShortSale", etf, start)
     return pd.DataFrame({"date": df["date"], "margin": df["MarginPurchaseTodayBalance"],
@@ -294,6 +309,7 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["fg"] = fear_greed()
     raw["taiex"] = taiex(start)
     raw["mm"] = None  # 待找到大盤融資維持率的資料來源（FinMind 沒有這個資料集）
+    raw["fut_inst"] = futures_inst(cfg["start_date"])
     raw["credit"] = twse_credit(os.path.join(data_dir, "credit_history.csv"))
     raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
     return raw

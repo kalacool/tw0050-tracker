@@ -61,5 +61,7 @@ def make_raw(cfg: dict, seed: int = 42) -> dict:
                            "below_acc": rng.integers(100, 600, len(cd)), "call_acc": rng.integers(5, 60, len(cd)),
                            "call_amt": rng.integers(1e6, 5e7, len(cd)), "exe_acc": rng.integers(5, 40, len(cd)),
                            "exe_amt": rng.integers(1e6, 3e7, len(cd)), "margin_amt": 4200 + np.cumsum(rng.normal(0, 15, len(cd)))})
-    return {"mock": True, "credit": credit, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
+    fd = pd.bdate_range("2018-01-02", "2026-12-16")
+    fut = pd.DataFrame({"date": fd, "net": (-30000 + np.cumsum(rng.normal(0, 1500, len(fd)))).round()})
+    return {"mock": True, "credit": credit, "fut_inst": fut, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
             "per": per, "fwd": fwd, "vix": vix, "fg": fg, "holders": holders}

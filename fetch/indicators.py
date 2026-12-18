@@ -425,3 +425,69 @@ def rebound_volume(dates: pd.Series, close: pd.Series, low: pd.Series, volume: p
     else:
         out["dd"] = float(dd.iloc[-1] * 100) if np.isfinite(dd.iloc[-1]) else None
     return out
+
+
+# ---------- 外資現貨＋台指期部位 ----------
+def foreign_flow(dates: pd.Series, close: pd.Series, low: pd.Series,
+                 mkt: pd.DataFrame | None, fut: pd.DataFrame | None) -> dict | None:
+    """回測外資籌碼對 0050 之後表現的影響。
+    net_pct：外資台指期淨部位在近 250 日的百分位（越低＝空單越多）
+    d5：淨部位 5 日變化（>0＝回補空單 / 加多）
+    spot5：外資現貨 5 日累計買賣超（億元）"""
+    if fut is None or fut.empty or mkt is None or mkt.empty:
+        return None
+    px = pd.DataFrame({"date": pd.to_datetime(dates).values, "c": close.values, "l": low.values})
+    f = fut.drop_duplicates("date")[["date", "net"]].copy()
+    m = mkt.drop_duplicates("date")[["date", "foreign"]].copy()
+    df = px.merge(f, on="date", how="left").merge(m, on="date", how="left")
+    df = df[df["date"] >= f["date"].min()].reset_index(drop=True)
+    df["net"] = df["net"].ffill()
+    df["foreign"] = df["foreign"].fillna(0)
+    c, l = df["c"], df["l"]
+    net_pct = df["net"].rolling(250, min_periods=120).rank(pct=True) * 100
+    d5 = df["net"] - df["net"].shift(5)
+    spot5 = df["foreign"].rolling(5).sum()
+    fwd = {h: c.shift(-h) / c - 1 for h in (20, 60, 120)}
+    lm20 = l[::-1].rolling(20, min_periods=20).min()[::-1].shift(-1) / c - 1
+
+    def summ(mask):
+        idx = np.where(mask.fillna(False).to_numpy())[0]
+        ep, last = [], -10**9
+        for i in idx:
+            if i - last >= 20:
+                ep.append(i)
+                last = i
+        o = {"n_days": int(len(idx)), "n_ep": len(ep)}
+        for h in (20, 60, 120):
+            x = fwd[h].iloc[idx].dropna()
+            o[f"ret{h}"] = float(x.mean() * 100) if len(x) else None
+            o[f"up{h}"] = float((x > 0).mean() * 100) if len(x) else None
+        x = lm20.iloc[idx].dropna()
+        o["p_drop5_20"] = float((x < -0.05).mean() * 100) if len(x) else None
+        return o
+
+    valid = net_pct.notna() & d5.notna() & spot5.notna()
+    rows = {"所有日子": summ(valid)}
+    for lo_, hi_, name in ((0, 20, "空單最多(近一年最低20%)"), (20, 50, "偏空"), (50, 80, "偏多"), (80, 101, "淨部位最高20%")):
+        rows[name] = summ(valid & (net_pct > lo_) & (net_pct <= hi_) if lo_ else valid & (net_pct <= hi_))
+    states = {
+        "現貨買＋期貨回補": (spot5 > 0) & (d5 > 0),
+        "現貨買＋期貨加空": (spot5 > 0) & (d5 < 0),
+        "現貨賣＋期貨回補": (spot5 < 0) & (d5 > 0),
+        "現貨賣＋期貨加空": (spot5 < 0) & (d5 < 0),
+    }
+    st_rows = {k: summ(valid & v) for k, v in states.items()}
+    # 空單最多時，外資開始兩邊都轉向
+    st_rows["空單最多20%＋現貨買＋期貨回補"] = summ(valid & (net_pct <= 20) & states["現貨買＋期貨回補"])
+    st_rows["空單最多20%＋現貨賣＋期貨加空"] = summ(valid & (net_pct <= 20) & states["現貨賣＋期貨加空"])
+    cur_state = next((k for k, v in states.items() if bool(v.iloc[-1])), None)
+    return {
+        "start": df["date"].iloc[0].strftime("%Y-%m-%d"),
+        "level": rows, "state": st_rows,
+        "current": {"date": df["date"].iloc[-1].strftime("%Y-%m-%d"), "net": float(df["net"].iloc[-1]),
+                    "net_pct": float(net_pct.iloc[-1]) if pd.notna(net_pct.iloc[-1]) else None,
+                    "d5": float(d5.iloc[-1]) if pd.notna(d5.iloc[-1]) else None,
+                    "spot5": float(spot5.iloc[-1]), "state": cur_state},
+        "net_hist": {"dates": [d.strftime("%Y-%m-%d") for d in df["date"].iloc[-260:]],
+                     "net": [None if pd.isna(x) else int(x) for x in df["net"].iloc[-260:]]},
+    }
