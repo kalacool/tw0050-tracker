@@ -282,6 +282,9 @@ function buttons(el, list, onPick, initial){
         `（${RB.group==='量縮'?'放量':'量縮'}型：${sgn(o.ret20,1)}%、${fmt(o.p_drop5_20,0)}%）。拉長到 120 天就不一定（${sgn(g.ret120,1)}% vs ${sgn(o.ret120,1)}%），所以只當短線參考，跟長期報酬無關。`+
         `<span style="color:var(--text-3)">樣本只有 ${g.n_ep} 次獨立事件，前 20 日若含恐慌爆量，量比會偏低。</span>`; }
     else $('wbReb').textContent = '';
+    const FF=D.chips.foreign_flow;
+    if(FF && FF.current.state){ const o=FF.state[FF.current.state], a=FF.level['所有日子'];
+      $('wbReb').innerHTML += `${$('wbReb').innerHTML?'<br>':''}<b style="color:var(--text)">外資動向（短線參考）：</b>近 5 日<b style="color:var(--text)">${FF.current.state}</b>；歷史上之後 20 天平均 <b class="${cls(o.ret20)}">${sgn(o.ret20,1)}%</b>、${fmt(o.p_drop5_20,0)}% 再跌 5% 以上（所有日子 ${sgn(a.ret20,1)}%、${fmt(a.p_drop5_20,0)}%）。`; }
     $('wbNote').textContent = '「期間出現更低價」用的是每天的最低價，實際上很難剛好買在最低點；「到期再買」用的是第 N 天的收盤價。這些是過去的統計，不代表未來，也不構成投資建議。';
   }
   // ---------- 報價 ----------
@@ -532,11 +535,22 @@ function buttons(el, list, onPick, initial){
       s.createPriceLine({price:120,color:'#7a3b3b',lineStyle:2,lineWidth:1,title:'120 追繳門檻'});
       $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'全市場融資維持率 %',color:C('--s2'),series:s,d:1}]); cChip.timeScale().fitContent();
       $('chipNote').innerHTML='來源：證交所臺股儀表板（2026/8/3 起才有資料，網站每天累積）。這是全市場所有融資戶的平均，數字越低代表越多人接近被追繳；但平均值高不代表沒人危險，要一起看追繳和處分戶數。<br>追繳門檻 2026/11/24 起從 130% 調降為 120%。'; },
+    fut:()=>{ $('chipSub').innerHTML=''; clearChip(); const F=CH.foreign_flow; if(!F) return none(); const cu=F.current;
+      const ST=F.state, A=F.level['所有日子'], g=cu.state?ST[cu.state]:null;
+      $('chipStats').innerHTML=`<div>外資台指期淨部位<b>${fmt(cu.net,0)} 口</b><span style="color:var(--text-3)">${cu.date}；近一年第 ${fmt(cu.net_pct,0)} 百分位（越低空單越多）</span></div>`+
+        `<div>近 5 日部位變化<b class="${cls(cu.d5)}">${sgn(cu.d5,0)} 口</b><span style="color:var(--text-3)">${cu.d5>0?'回補空單':'加碼空單'}</span></div>`+
+        `<div>外資現貨近 5 日<b class="${cls(cu.spot5)}">${sgn(cu.spot5,0)} 億</b><span style="color:var(--text-3)">${cu.spot5>0?'買超':'賣超'}</span></div>`;
+      const s=L(cChip,C('--s1'),{priceFormat:{type:'volume'}}); s.setData(line(F.net_hist.dates,F.net_hist.net)); chipS.push(s);
+      $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'外資台指期淨部位（口，負＝淨空單）',color:C('--s1'),series:s,d:0}]); cChip.timeScale().fitContent();
+      const row=(k,o)=>`<tr${k===cu.state?' style="background:var(--surface-2)"':''}><td style="text-align:left">${k===cu.state?'▶ ':''}${k}</td><td class="${cls(o.ret20)}">${sgn(o.ret20,1)}%</td><td>${fmt(o.p_drop5_20,0)}%</td><td class="${cls(o.ret120)}">${sgn(o.ret120,1)}%</td><td style="color:var(--text-3)">${o.n_ep}</td></tr>`;
+      $('chipNote').innerHTML=`<div class="scroll"><table><tr><th style="text-align:left">外資近 5 日動向（${F.start.slice(0,4)} 年起）</th><th>之後 20 天</th><th>20 天內再跌 5%+</th><th>之後 120 天</th><th>獨立事件</th></tr>`+
+        row('所有日子',A)+['現貨買＋期貨回補','現貨買＋期貨加空','現貨賣＋期貨回補','現貨賣＋期貨加空'].map(k=>row(k,ST[k])).join('')+`</table></div>`+
+        `<div style="margin-top:6px">只有「現貨賣＋期貨加空」（兩邊都賣）時，短期較常再跌；其他組合跟平常差不多。外資常用期貨空單來避險或做期現貨套利，所以「買現貨同時加空單」不代表看空，歷史上反而是短期表現最好的一組。120 天之後各組差別不大，只當短線參考。</div>`; },
     holders:()=>{ $('chipSub').innerHTML=''; $('chipStats').innerHTML=''; clearChip(); if(!CH.holders) return none(); const s=L(cChip,C('--s3'),{priceFormat:{type:'volume'}}); s.setData(line(CH.holders.dates,CH.holders.people)); chipS.push(s);
       $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'受益人數',color:C('--s3'),series:s,d:0}]); cChip.timeScale().fitContent(); $('chipNote').textContent='集保每週股權分散表；開放資料只給最新一週，部署後每週累積成歷史。'; },
   };
   function none(){ clearChip(); $('lgChip').textContent='此項目暫無資料'; }
-  buttons($('chipTabs'),[['market','全市場法人'],['margin','0050 融資'],['keep','大盤維持率'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
+  buttons($('chipTabs'),[['market','全市場法人'],['fut','外資期貨'],['margin','0050 融資'],['keep','大盤維持率'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
 
   // ---------- 預測 ----------
   const FC=D.forecast; $('fcH').textContent=FC.horizon;
