@@ -378,3 +378,50 @@ def margin_cost(dates: pd.Series, close: pd.Series, high: pd.Series, low: pd.Ser
         "balance": float(df["margin"].iloc[-1]),
         "k": k,
     }
+
+
+# ---------- 跌深反彈的量能 ----------
+def rebound_volume(dates: pd.Series, close: pd.Series, low: pd.Series, volume: pd.Series,
+                   dd_th: float = -0.10, up_th: float = 0.02, look: int = 5) -> dict:
+    """跌深後的大漲日（距一年高點 < -10%、單日 > +2%），依量比（當天量 / 前 20 日均量）分三組，
+    統計之後 20 / 60 / 120 天的表現。並找出最近 look 天內有沒有這種日子。"""
+    c, l, v = close.reset_index(drop=True), low.reset_index(drop=True), volume.reset_index(drop=True)
+    r = c.pct_change()
+    dd = c / c.rolling(250, min_periods=120).max() - 1
+    vr = v / v.rolling(20).mean().shift(1)
+    ev = (r > up_th) & (dd < dd_th) & vr.notna()
+    idx = np.where(ev.to_numpy())[0]
+    if len(idx) < 9:
+        return {"active": False}
+    q1, q2 = np.quantile(vr.iloc[idx], [1 / 3, 2 / 3])
+    lowmin20 = l[::-1].rolling(20, min_periods=20).min()[::-1].shift(-1) / c - 1
+
+    def grp(x):
+        return "量縮" if x <= q1 else ("放量" if x > q2 else "普通")
+
+    stats = {}
+    for g in ("量縮", "普通", "放量"):
+        ii = [i for i in idx if grp(vr.iloc[i]) == g]
+        ep, last = [], -10**9
+        for i in ii:
+            if i - last >= 20:
+                ep.append(i)
+                last = i
+        s = {"n_days": len(ii), "n_ep": len(ep)}
+        for h in (20, 60, 120):
+            f = (c.shift(-h) / c - 1).iloc[ii].dropna()
+            s[f"ret{h}"] = float(f.mean() * 100) if len(f) else None
+        lm = lowmin20.iloc[ii].dropna()
+        s["p_drop5_20"] = float((lm < -0.05).mean() * 100) if len(lm) else None
+        stats[g] = s
+    n = len(c)
+    recent = [i for i in idx if i >= n - look]
+    out = {"active": bool(recent), "q1": float(q1), "q2": float(q2), "stats": stats,
+           "dd_th": dd_th * 100, "up_th": up_th * 100}
+    if recent:
+        i = recent[-1]
+        out.update({"date": pd.Timestamp(dates.iloc[i]).strftime("%Y-%m-%d"), "ret": float(r.iloc[i] * 100),
+                    "vr": float(vr.iloc[i]), "dd": float(dd.iloc[i] * 100), "group": grp(vr.iloc[i])})
+    else:
+        out["dd"] = float(dd.iloc[-1] * 100) if np.isfinite(dd.iloc[-1]) else None
+    return out

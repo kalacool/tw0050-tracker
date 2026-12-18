@@ -99,6 +99,8 @@ def build(raw: dict, cfg: dict) -> dict:
     twf, twf_pct, twf_raw = ind.tw_fear(dates, raw.get("taiex"), raw.get("mm"))
 
     wait = ind.wait_or_buy(dates, px["close"], px["low"], twf)
+    if wait is not None:
+        wait["rebound"] = ind.rebound_volume(dates, px["close"], px["low"], px["volume"])
 
     sig_in = pd.DataFrame({"close": px["close"], "vix": vix_s, "pe": pe, "tw_fear": twf})
     sig = ind.signal(sig_in, cfg["signal_weights"])
