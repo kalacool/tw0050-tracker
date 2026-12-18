@@ -109,11 +109,14 @@ async function sampleMinute(env, symbol) {
   if (!samples.length) return;
   const ymd = samples[samples.length - 1].date;
   const key = barsKey(symbol, ymd);
-  const stored = (await env.BARS.get(key, "json")) || { date: ymd, prevClose: samples[0].prevClose, bars: [] };
+  // 免費方案每天只有 1,000 次寫入：沒變就不寫，latest 一天只寫一次
+  const old = await env.BARS.get(key);
+  const stored = old ? JSON.parse(old) : { date: ymd, prevClose: samples[0].prevClose, bars: [] };
   stored.bars = mergeSamples(stored.bars, samples);
   stored.prevClose = samples[samples.length - 1].prevClose ?? stored.prevClose;
-  await env.BARS.put(key, JSON.stringify(stored), { expirationTtl: 60 * 60 * 24 * 10 });
-  await env.BARS.put(latestKey(symbol), ymd);
+  const next = JSON.stringify(stored);
+  if (next !== old) await env.BARS.put(key, next, { expirationTtl: 60 * 60 * 24 * 10 });
+  if ((await env.BARS.get(latestKey(symbol))) !== ymd) await env.BARS.put(latestKey(symbol), ymd);
 }
 
 // ---------- HTTP ----------
