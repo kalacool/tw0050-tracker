@@ -102,6 +102,7 @@
     <h2>今天買，還是再等幾天？</h2>
     <div class="sub" id="wbSub"></div>
     <div class="wb-sum" id="wbSum"></div>
+    <div class="sub" id="wbReb" style="margin:-2px 0 8px"></div>
     <div class="grid2" style="margin-top:6px">
       <div>
         <div class="sub" style="margin-bottom:4px">如果今天不買，之後會怎樣（相似日子的歷史統計）</div>
@@ -274,6 +275,13 @@ function buttons(el, list, onPick, initial){
     $('wbLv').innerHTML = '<tr><th>掛單價</th><th>比今天低</th><th>5 天內成交</th><th>10 天內</th><th>20 天內</th></tr>' +
       W.levels.map(x=>`<tr><td><b>${fmt(x.price)}</b></td><td>${x.pct}%</td><td>${fmt(x.fill5,0)}%</td><td>${fmt(x.fill10,0)}%</td><td>${fmt(x.fill20,0)}%</td></tr>`).join('');
     $('wbSim').innerHTML = W.similar.length ? W.similar.map(x=>`<div class="sim">${x.date}　當天 ${sgn(x.ret,1)}%<br>之後最低 <b class="${cls(x.min20)}">${sgn(x.min20,1)}%</b>　20 天後 <b class="${cls(x.r20)}">${x.r20==null?'—':sgn(x.r20,1)+'%'}</b></div>`).join('') : '<span class="sub">沒有相似的日子</span>';
+    const RB=W.rebound;
+    if(RB && RB.active){ const g=RB.stats[RB.group], o=RB.stats[RB.group==='量縮'?'放量':'量縮'];
+      $('wbReb').innerHTML = `<b style="color:var(--text)">反彈量能（短線參考）：</b>${RB.date} 跌深後大漲 ${sgn(RB.ret,1)}%，成交量是前 20 日平均的 <b style="color:var(--text)">${fmt(RB.vr,2)} 倍</b> → <b style="color:var(--text)">${RB.group}型</b>反彈。`+
+        `歷史上這類反彈之後 20 天平均 <b class="${cls(g.ret20)}">${sgn(g.ret20,1)}%</b>、${fmt(g.p_drop5_20,0)}% 會再跌 5% 以上`+
+        `（${RB.group==='量縮'?'放量':'量縮'}型：${sgn(o.ret20,1)}%、${fmt(o.p_drop5_20,0)}%）。拉長到 120 天就不一定（${sgn(g.ret120,1)}% vs ${sgn(o.ret120,1)}%），所以只當短線參考，跟長期報酬無關。`+
+        `<span style="color:var(--text-3)">樣本只有 ${g.n_ep} 次獨立事件，前 20 日若含恐慌爆量，量比會偏低。</span>`; }
+    else $('wbReb').textContent = '';
     $('wbNote').textContent = '「期間出現更低價」用的是每天的最低價，實際上很難剛好買在最低點；「到期再買」用的是第 N 天的收盤價。這些是過去的統計，不代表未來，也不構成投資建議。';
   }
   // ---------- 報價 ----------
