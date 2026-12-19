@@ -282,6 +282,11 @@ function buttons(el, list, onPick, initial){
         `（${RB.group==='量縮'?'放量':'量縮'}型：${sgn(o.ret20,1)}%、${fmt(o.p_drop5_20,0)}%）。拉長到 120 天就不一定（${sgn(g.ret120,1)}% vs ${sgn(o.ret120,1)}%），所以只當短線參考，跟長期報酬無關。`+
         `<span style="color:var(--text-3)">樣本只有 ${g.n_ep} 次獨立事件，前 20 日若含恐慌爆量，量比會偏低。</span>`; }
     else $('wbReb').textContent = '';
+    const R2=(D.research||{}).lev2;
+    if(R2 && R2.margin_level && R2.current.m2_pct!=null){ const cu=R2.current, k=cu.m2_pct<=20?'0-20':cu.m2_pct<=50?'20-50':cu.m2_pct<=80?'50-80':'80-100', o=R2.margin_level[k];
+      const dk=cu.dd<-10?(cu.m2_ch20>10?'跌深＋正2融資20日增>10%':cu.m2_ch20<-10?'跌深＋正2融資20日減>10%':'跌深＋正2融資持平'):null, od=dk?R2.dd_margin[dk]:null;
+      $('wbReb').innerHTML += `${$('wbReb').innerHTML?'<br>':''}<b style="color:var(--text)">正 2 融資（中長期參考）：</b>近一年第 <b style="color:var(--text)">${fmt(cu.m2_pct,0)}</b> 百分位；歷史上這個區間之後 120 天平均 <b class="${cls(o.ret120)}">${sgn(o.ret120,1)}%</b>（所有日子 ${sgn(R2.all.ret120,1)}%）`+
+        (od?`；跌深時近 20 日融資 ${sgn(cu.m2_ch20,1)}%，這類情況 ${fmt(od.p_drop5_20,0)}% 會在 20 天內再跌 5% 以上`:'')+'。'; }
     const FF=D.chips.foreign_flow;
     if(FF && FF.current.state){ const o=FF.state[FF.current.state], a=FF.level['所有日子'];
       $('wbReb').innerHTML += `${$('wbReb').innerHTML?'<br>':''}<b style="color:var(--text)">外資動向（短線參考）：</b>近 5 日<b style="color:var(--text)">${FF.current.state}</b>；歷史上之後 20 天平均 <b class="${cls(o.ret20)}">${sgn(o.ret20,1)}%</b>、${fmt(o.p_drop5_20,0)}% 再跌 5% 以上（所有日子 ${sgn(a.ret20,1)}%、${fmt(a.p_drop5_20,0)}%）。`; }
@@ -546,11 +551,27 @@ function buttons(el, list, onPick, initial){
       $('chipNote').innerHTML=`<div class="scroll"><table><tr><th style="text-align:left">外資近 5 日動向（${F.start.slice(0,4)} 年起）</th><th>之後 20 天</th><th>20 天內再跌 5%+</th><th>之後 120 天</th><th>獨立事件</th></tr>`+
         row('所有日子',A)+['現貨買＋期貨回補','現貨買＋期貨加空','現貨賣＋期貨回補','現貨賣＋期貨加空'].map(k=>row(k,ST[k])).join('')+`</table></div>`+
         `<div style="margin-top:6px">只有「現貨賣＋期貨加空」（兩邊都賣）時，短期較常再跌；其他組合跟平常差不多。外資常用期貨空單來避險或做期現貨套利，所以「買現貨同時加空單」不代表看空，歷史上反而是短期表現最好的一組。120 天之後各組差別不大，只當短線參考。</div>`; },
+    lev2:()=>{ $('chipSub').innerHTML=''; clearChip(); const R=(D.research||{}).lev2; if(!R||!R.margin_level) return none(); const cu=R.current;
+      const bk=p=>p==null?null:(p<=20?'0-20':p<=50?'20-50':p<=80?'50-80':'80-100');
+      const bn={'0-20':'最低 20%','20-50':'20～50%','50-80':'50～80%','80-100':'最高 20%'};
+      const dk=cu.dd<-10?(cu.m2_ch20>10?'跌深＋正2融資20日增>10%':cu.m2_ch20<-10?'跌深＋正2融資20日減>10%':'跌深＋正2融資持平'):null;
+      $('chipStats').innerHTML=`<div>正 2 融資金額（估）<b>${fmt(cu.m2_val_e,1)} 億</b><span style="color:var(--text-3)">${cu.date}</span></div>`+
+        `<div>近一年百分位<b>${fmt(cu.m2_pct,0)}</b><span style="color:var(--text-3)">${bn[bk(cu.m2_pct)]||''}</span></div>`+
+        `<div>近 20 日變化<b class="${cls(cu.m2_ch20)}">${sgn(cu.m2_ch20,1)}%</b><span style="color:var(--text-3)">${cu.m2_ch20>10?'槓桿加碼':cu.m2_ch20<-10?'槓桿出清':'持平'}</span></div>`;
+      const s=L(cChip,C('--s4'),{lineWidth:2}); s.setData(line(R.hist.dates,R.hist.mval)); chipS.push(s);
+      $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'正 2（00631L）融資金額（億，張數×股價估算）',color:C('--s4'),series:s,d:1}]); cChip.timeScale().fitContent();
+      const A=R.all, row=(k,o,lab,hl)=>`<tr${hl?' style="background:var(--surface-2)"':''}><td style="text-align:left">${hl?'▶ ':''}${lab}</td><td class="${cls(o.ret20)}">${sgn(o.ret20,1)}%</td><td>${fmt(o.p_drop5_20,0)}%</td><td class="${cls(o.ret60)}">${sgn(o.ret60,1)}%</td><td class="${cls(o.ret120)}">${sgn(o.ret120,1)}%</td><td style="color:var(--text-3)">${o.n_ep}</td></tr>`;
+      const head=t=>`<tr><th style="text-align:left">${t}</th><th>之後 20 天</th><th>20 天內再跌 5%+</th><th>之後 60 天</th><th>之後 120 天</th><th>獨立事件</th></tr>`;
+      $('chipNote').innerHTML=`<div class="scroll"><table>${head('正 2 融資在近一年的百分位（2016 年起）')}`+
+        Object.keys(R.margin_level).map(k=>row(k,R.margin_level[k],bn[k],k===bk(cu.m2_pct))).join('')+row('all',A,'所有日子',false)+`</table></div>`+
+        `<div class="scroll" style="margin-top:8px"><table>${head('0050 跌深（距高點 > 10%）時，正 2 融資近 20 日')}`+
+        Object.keys(R.dd_margin).map(k=>row(k,R.dd_margin[k],k.replace('跌深＋正2融資',''),k===dk)).join('')+row('dd',R.drawdown_all,'跌深的所有日子',false)+`</table></div>`+
+        `<div style="margin-top:6px">融資越高，0050 之後的表現越差，而且到 120 天都還看得到：散戶借錢買兩倍槓桿時，通常是投機最熱的時候。跌深時，正 2 融資大增（用槓桿攤平）之後短期較常再跌；融資大減（槓桿出清）之後較少再跌。注意：融資金額＝張數×股價，股價高時本來就比較大，所以一部分反映的是市場位置；只當參考，沒有放進進場環境指數。</div>`; },
     holders:()=>{ $('chipSub').innerHTML=''; $('chipStats').innerHTML=''; clearChip(); if(!CH.holders) return none(); const s=L(cChip,C('--s3'),{priceFormat:{type:'volume'}}); s.setData(line(CH.holders.dates,CH.holders.people)); chipS.push(s);
       $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'受益人數',color:C('--s3'),series:s,d:0}]); cChip.timeScale().fitContent(); $('chipNote').textContent='集保每週股權分散表；開放資料只給最新一週，部署後每週累積成歷史。'; },
   };
   function none(){ clearChip(); $('lgChip').textContent='此項目暫無資料'; }
-  buttons($('chipTabs'),[['market','全市場法人'],['fut','外資期貨'],['margin','0050 融資'],['keep','大盤維持率'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
+  buttons($('chipTabs'),[['market','全市場法人'],['fut','外資期貨'],['lev2','正 2 融資'],['margin','0050 融資'],['keep','大盤維持率'],['holders','受益人數']],k=>chipViews[k](),'market'); chipViews.market();
 
   // ---------- 預測 ----------
   const FC=D.forecast; $('fcH').textContent=FC.horizon;
