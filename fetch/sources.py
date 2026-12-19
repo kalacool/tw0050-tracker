@@ -196,12 +196,23 @@ def fear_greed() -> pd.DataFrame:
 
 # ---------- 籌碼：受益人數 ----------
 @safe
+_TDCC = {}
+
+
+def _tdcc_table() -> pd.DataFrame:
+    """集保股權分散表（全市場，只有最新一週），一次執行只下載一次。"""
+    if "t" not in _TDCC:
+        r = requests.get("https://opendata.tdcc.com.tw/getOD.ashx?id=1-5", headers=UA, timeout=60)
+        r.raise_for_status()
+        t = pd.read_csv(io.StringIO(r.content.decode("utf-8-sig")), dtype=str)
+        t.columns = [c.strip() for c in t.columns]
+        _TDCC["t"] = t
+    return _TDCC["t"]
+
+
 def tdcc_holders(etf: str, history_csv: str) -> pd.DataFrame:
     """集保每週股權分散表只給最新一週；把它附加到 history_csv 累積成歷史。"""
-    r = requests.get("https://opendata.tdcc.com.tw/getOD.ashx?id=1-5", headers=UA, timeout=60)
-    r.raise_for_status()
-    raw = pd.read_csv(io.StringIO(r.content.decode("utf-8-sig")), dtype=str)
-    raw.columns = [c.strip() for c in raw.columns]
+    raw = _tdcc_table()
     row = raw[(raw["證券代號"].str.strip() == etf) & (raw["持股分級"].str.strip() == "17")]
     hist = pd.read_csv(history_csv, parse_dates=["date"]) if os.path.exists(history_csv) \
         else pd.DataFrame(columns=["date", "people"])
@@ -332,7 +343,8 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["fut_inst"] = futures_inst(cfg["start_date"])
     raw["lev2_price"] = lev2_price("00631L", cfg["start_date"])
     raw["lev2_margin"] = margin("00631L", cfg["start_date"])
-    raw["lev2_hold"] = holding_people("00631L", cfg["start_date"])
+    # FinMind 的股權分散表要付費；改用集保公開資料，從現在開始每週累積
+    raw["lev2_hold"] = tdcc_holders("00631L", os.path.join(data_dir, "holders_00631L.csv"))
     raw["credit"] = twse_credit(os.path.join(data_dir, "credit_history.csv"))
     raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
     return raw

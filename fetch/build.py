@@ -190,6 +190,8 @@ def build(raw: dict, cfg: dict) -> dict:
             "margin_cost": mcost,
             "foreign_flow": fflow,
             "credit": credit,
+            "lev2_holders": None if raw.get("lev2_hold") is None or raw["lev2_hold"].empty else
+                {"dates": _ds(raw["lev2_hold"]["date"]), "people": _ser(raw["lev2_hold"]["people"], 0)},
             "holders": None if hd is None or hd.empty else {"dates": _ds(hd["date"]), "people": _ser(hd["people"], 0)},
         },
         "forecast": fc,
