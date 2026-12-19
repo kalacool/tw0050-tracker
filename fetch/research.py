@@ -77,6 +77,10 @@ def lev2_backtest(px: pd.DataFrame, raw0050: pd.DataFrame | None, lp: pd.DataFra
             "跌深＋正2融資持平": summ(base & (dd < -0.10) & (ch20.abs() <= 0.10)),
             "跌深＋正2融資20日減>10%": summ(base & (dd < -0.10) & (ch20 < -0.10)),
         }
+        tail = df["date"].iloc[-260:]
+        out["hist"] = {"dates": [d.strftime("%Y-%m-%d") for d in tail],
+                       "mval": [None if pd.isna(x) else round(float(x) / 1e8, 2) for x in mval.iloc[-260:]],
+                       "pct": [None if pd.isna(x) else round(float(x), 1) for x in mp.iloc[-260:]]}
         cur.update({"m2_val_e": float(mval.iloc[-1] / 1e8), "m2_pct": float(mp.iloc[-1]) if pd.notna(mp.iloc[-1]) else None,
                     "m2_ch20": float(ch20.iloc[-1] * 100) if pd.notna(ch20.iloc[-1]) else None})
     # C. 持有人數 4 週變化（跌深時）
