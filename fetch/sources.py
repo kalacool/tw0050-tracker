@@ -195,7 +195,6 @@ def fear_greed() -> pd.DataFrame:
 
 
 # ---------- 籌碼：受益人數 ----------
-@safe
 _TDCC = {}
 
 
@@ -210,6 +209,7 @@ def _tdcc_table() -> pd.DataFrame:
     return _TDCC["t"]
 
 
+@safe
 def tdcc_holders(etf: str, history_csv: str) -> pd.DataFrame:
     """集保每週股權分散表只給最新一週；把它附加到 history_csv 累積成歷史。"""
     raw = _tdcc_table()
