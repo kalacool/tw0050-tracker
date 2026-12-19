@@ -69,5 +69,6 @@ def make_raw(cfg: dict, seed: int = 42) -> dict:
     lev2m = pd.DataFrame({"date": ld, "margin": np.abs(20000 + np.cumsum(rng.normal(0, 400, len(ld)))), "short": 0})
     wk = pd.date_range("2016-01-08", "2026-12-11", freq="W-FRI")
     lev2h = pd.DataFrame({"date": wk, "people": np.abs(50000 + np.cumsum(rng.normal(200, 3000, len(wk))))})
-    return {"mock": True, "credit": credit, "fut_inst": fut, "lev2_price": lev2p, "lev2_margin": lev2m, "lev2_hold": lev2h, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
+    mt = pd.DataFrame({"date": ld, "turnover": np.exp(rng.normal(8.5, 0.3, len(ld)))})
+    return {"mock": True, "credit": credit, "fut_inst": fut, "mkt_turnover": mt, "lev2_price": lev2p, "lev2_margin": lev2m, "lev2_hold": lev2h, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
             "per": per, "fwd": fwd, "vix": vix, "fg": fg, "holders": holders}

@@ -98,3 +98,61 @@ def lev2_backtest(px: pd.DataFrame, raw0050: pd.DataFrame | None, lp: pd.DataFra
                     "people_ch20": float(pch.iloc[-1] * 100) if pd.notna(pch.iloc[-1]) else None})
     out["current"] = cur
     return out
+
+
+def rebalance_days(dates: pd.Series) -> pd.Series:
+    """指數調整日：富時（3/6/9/12 月第三個星期五）、MSCI（2/5/8/11 月最後一個交易日）。"""
+    d = pd.to_datetime(dates)
+    s = pd.Series(False, index=dates.index)
+    for (y, m), g in d.groupby([d.dt.year, d.dt.month]):
+        if m in (3, 6, 9, 12):
+            f = pd.Timestamp(y, m, 1)
+            third = f + pd.Timedelta(days=(4 - f.weekday()) % 7 + 14)
+            c = g[g >= third]
+            if len(c):
+                s.loc[c.index[0]] = True
+        if m in (2, 5, 8, 11):
+            s.loc[g.index[-1]] = True
+    return s
+
+
+def market_volume_backtest(dates, close, low, vol0050, turnover) -> dict:
+    """跌深後大漲日，分別用「大盤成交金額」和「0050 成交量」的量比分組，比較之後表現。
+    指數調整日不算事件，也不算進 20 日平均。"""
+    if turnover is None or len(turnover) == 0:
+        return {"error": "沒有大盤成交資料"}
+    df = pd.DataFrame({"date": pd.to_datetime(dates).values, "c": close.values, "l": low.values, "v": vol0050.values})
+    t = turnover.copy()
+    t["date"] = pd.to_datetime(t["date"])
+    df = df.merge(t, on="date", how="left")
+    df = df[df["turnover"].notna()].reset_index(drop=True)
+    c, l = df["c"], df["l"]
+    summ = _summ_factory(c, l)
+    reb = rebalance_days(df["date"])
+    r = c.pct_change()
+    dd = c / c.rolling(250, min_periods=120).max() - 1
+    tv = df["turnover"].where(~reb)
+    vv = df["v"].where(~reb)
+    vr_m = df["turnover"] / tv.rolling(20, min_periods=15).mean().shift(1)
+    vr_e = df["v"] / vv.rolling(20, min_periods=15).mean().shift(1)
+    ev = (r > 0.02) & (dd < -0.10) & ~reb & vr_m.notna() & vr_e.notna()
+    out = {"n_events": int(ev.sum()), "rebalance_days": int(reb.sum()), "all": summ(dd.notna()), "event_all": summ(ev)}
+    for name, vr in (("market", vr_m), ("etf", vr_e)):
+        q1, q2 = vr[ev].quantile([1 / 3, 2 / 3])
+        out[name] = {"q1": float(q1), "q2": float(q2),
+                     "量縮": summ(ev & (vr <= q1)), "普通": summ(ev & (vr > q1) & (vr <= q2)), "放量": summ(ev & (vr > q2))}
+    # 3 日版本
+    r3 = c / c.shift(3) - 1
+    m3 = df["turnover"].rolling(3).mean() / tv.rolling(20, min_periods=15).mean().shift(3)
+    e3 = df["v"].rolling(3).mean() / vv.rolling(20, min_periods=15).mean().shift(3)
+    reb3 = reb.rolling(3).max().astype(bool)
+    ev3 = (r3 > 0.05) & (dd.shift(3) < -0.10) & ~reb3 & m3.notna() & e3.notna()
+    out["n_events3"] = int(ev3.sum())
+    for name, vr in (("market3", m3), ("etf3", e3)):
+        q1, q2 = vr[ev3].quantile([1 / 3, 2 / 3])
+        out[name] = {"q1": float(q1), "q2": float(q2), "量縮": summ(ev3 & (vr <= q1)), "放量": summ(ev3 & (vr > q2))}
+    i = len(df) - 1
+    out["current"] = {"date": df["date"].iloc[i].strftime("%Y-%m-%d"), "turnover": float(df["turnover"].iloc[i]),
+                      "vr_market": float(vr_m.iloc[i]), "vr_etf": float(vr_e.iloc[i]), "rebalance_day": bool(reb.iloc[i]),
+                      "r": float(r.iloc[i] * 100), "dd": float(dd.iloc[i] * 100)}
+    return out

@@ -324,6 +324,44 @@ def twse_credit(cache_csv: str, backfill_from: str = "2026-08-03") -> pd.DataFra
     return hist[cols] if len(hist) else None
 
 
+@safe
+def market_turnover(cache_csv: str, start: str = "2016-01-01") -> pd.DataFrame:
+    """上市每日成交金額（證交所 FMTQIK，一次一個月），累積到 cache_csv；只補缺的月份與最近兩個月。"""
+    import time
+    if os.path.exists(cache_csv):
+        hist = pd.read_csv(cache_csv, parse_dates=["date"])
+    else:
+        hist = pd.DataFrame(columns=["date", "turnover"])
+    have = set(pd.to_datetime(hist["date"]).dt.strftime("%Y%m")) if len(hist) else set()
+    today = pd.Timestamp.now(tz="Asia/Taipei").tz_localize(None)
+    months = pd.period_range(pd.Timestamp(start), today, freq="M")
+    recent = {str(m).replace("-", "") for m in months[-2:]}
+    todo = [m for m in months if str(m).replace("-", "") not in have or str(m).replace("-", "") in recent]
+    rows = []
+    for m in todo:
+        ym = str(m).replace("-", "")
+        try:
+            r = requests.get("https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK",
+                             params={"response": "json", "date": ym + "01"}, headers=UA, timeout=20)
+            r.raise_for_status()
+            j = r.json()
+            for row in j.get("data") or []:
+                y, mo, d = row[0].strip().split("/")
+                rows.append({"date": pd.Timestamp(int(y) + 1911, int(mo), int(d)),
+                             "turnover": float(str(row[2]).replace(",", "")) / 1e8})
+        except Exception as e:  # noqa: BLE001
+            _log(f"FMTQIK {ym}: {e}")
+        time.sleep(0.6)
+    if rows:
+        hist = pd.concat([hist, pd.DataFrame(rows)], ignore_index=True)
+    hist["date"] = pd.to_datetime(hist["date"])
+    hist = hist.drop_duplicates("date", keep="last").sort_values("date")
+    os.makedirs(os.path.dirname(cache_csv), exist_ok=True)
+    hist.to_csv(cache_csv, index=False)
+    _log(f"上市成交金額：{len(hist)} 天（新抓 {len(todo)} 個月）")
+    return hist
+
+
 def load_all(cfg: dict, data_dir: str) -> dict:
     etf, start = cfg["etf"], cfg["start_date"]
     raw: dict = {"mock": False}
@@ -341,6 +379,7 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["taiex"] = taiex(start)
     raw["mm"] = None  # 待找到大盤融資維持率的資料來源（FinMind 沒有這個資料集）
     raw["fut_inst"] = futures_inst(cfg["start_date"])
+    raw["mkt_turnover"] = market_turnover(os.path.join(data_dir, "market_turnover.csv"), cfg["start_date"])
     raw["lev2_price"] = lev2_price("00631L", cfg["start_date"])
     raw["lev2_margin"] = margin("00631L", cfg["start_date"])
     # FinMind 的股權分散表要付費；改用集保公開資料，從現在開始每週累積

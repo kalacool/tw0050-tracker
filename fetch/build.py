@@ -110,6 +110,11 @@ def build(raw: dict, cfg: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         print("lev2 回測失敗：", e)
         lev2 = {"error": str(e)}
+    try:
+        mvol = research.market_volume_backtest(dates, px["close"], px["low"], px["volume"], raw.get("mkt_turnover"))
+    except Exception as e:  # noqa: BLE001
+        print("market volume 回測失敗：", e)
+        mvol = {"error": str(e)}
     if wait is not None:
         wait["rebound"] = ind.rebound_volume(dates, px["close"], px["low"], px["volume"])
 
@@ -182,7 +187,7 @@ def build(raw: dict, cfg: dict) -> dict:
                              "raw": twf_raw[k].dropna().iloc[-1] if twf_raw[k].notna().any() else None}
                          for k in twf_pct.columns},
         },
-        "research": {"lev2": lev2},
+        "research": {"lev2": lev2, "mvol": mvol},
         "chips": {
             "etf": None if ei is None else {"dates": _ds(ei["date"]), **{k: _ser(ei[k], 0) for k in ("foreign", "trust", "dealer")}},
             "market": None if mi is None else {"dates": _ds(mi["date"]), **{k: _ser(mi[k], 1) for k in ("foreign", "trust", "dealer")}},
