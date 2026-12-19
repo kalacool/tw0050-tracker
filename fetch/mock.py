@@ -63,5 +63,11 @@ def make_raw(cfg: dict, seed: int = 42) -> dict:
                            "exe_amt": rng.integers(1e6, 3e7, len(cd)), "margin_amt": 4200 + np.cumsum(rng.normal(0, 15, len(cd)))})
     fd = pd.bdate_range("2018-01-02", "2026-12-16")
     fut = pd.DataFrame({"date": fd, "net": (-30000 + np.cumsum(rng.normal(0, 1500, len(fd)))).round()})
-    return {"mock": True, "credit": credit, "fut_inst": fut, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
+    ld = pd.bdate_range("2016-01-04", "2026-12-16")
+    lev2p = pd.DataFrame({"date": ld, "close2": 20 * np.exp(np.cumsum(rng.normal(0.0006, 0.025, len(ld)))),
+                          "money": np.exp(rng.normal(21, 0.5, len(ld)))})
+    lev2m = pd.DataFrame({"date": ld, "margin": np.abs(20000 + np.cumsum(rng.normal(0, 400, len(ld)))), "short": 0})
+    wk = pd.date_range("2016-01-08", "2026-12-11", freq="W-FRI")
+    lev2h = pd.DataFrame({"date": wk, "people": np.abs(50000 + np.cumsum(rng.normal(200, 3000, len(wk))))})
+    return {"mock": True, "credit": credit, "fut_inst": fut, "lev2_price": lev2p, "lev2_margin": lev2m, "lev2_hold": lev2h, "taiex": taiex, "mm": mm, "price": px, "etf_inst": etf_inst, "mkt_inst": mkt_inst, "margin": margin,
             "per": per, "fwd": fwd, "vix": vix, "fg": fg, "holders": holders}

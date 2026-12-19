@@ -128,6 +128,26 @@ def futures_inst(start: str) -> pd.DataFrame:
 
 
 @safe
+def lev2_price(code: str, start: str) -> pd.DataFrame:
+    df = finmind("TaiwanStockPrice", code, start)
+    df = df[df["close"] > 0]
+    return pd.DataFrame({"date": df["date"], "close2": df["close"], "money": df["Trading_money"]})
+
+
+@safe
+def holding_people(code: str, start: str) -> pd.DataFrame:
+    """集保股權分散表（FinMind），取每週總持有人數。"""
+    df = finmind("TaiwanStockHoldingSharesPer", code, start)
+    _log(f"{code} 股權分散表欄位：{list(df.columns)}；分級：{sorted(df['HoldingSharesLevel'].astype(str).unique())[:20]}")
+    tot = df[df["HoldingSharesLevel"].astype(str).str.contains("total|合計", case=False, regex=True)]
+    if tot.empty:
+        tot = df.groupby("date", as_index=False)["people"].sum()
+    out = tot.groupby("date", as_index=False)["people"].sum()
+    out["people"] = pd.to_numeric(out["people"], errors="coerce")
+    return out
+
+
+@safe
 def margin(etf: str, start: str) -> pd.DataFrame:
     df = finmind("TaiwanStockMarginPurchaseShortSale", etf, start)
     return pd.DataFrame({"date": df["date"], "margin": df["MarginPurchaseTodayBalance"],
@@ -310,6 +330,9 @@ def load_all(cfg: dict, data_dir: str) -> dict:
     raw["taiex"] = taiex(start)
     raw["mm"] = None  # 待找到大盤融資維持率的資料來源（FinMind 沒有這個資料集）
     raw["fut_inst"] = futures_inst(cfg["start_date"])
+    raw["lev2_price"] = lev2_price("00631L", cfg["start_date"])
+    raw["lev2_margin"] = margin("00631L", cfg["start_date"])
+    raw["lev2_hold"] = holding_people("00631L", cfg["start_date"])
     raw["credit"] = twse_credit(os.path.join(data_dir, "credit_history.csv"))
     raw["holders"] = tdcc_holders(etf, os.path.join(data_dir, "holders_history.csv"))
     return raw
