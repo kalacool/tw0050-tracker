@@ -557,7 +557,9 @@ function buttons(el, list, onPick, initial){
       const dk=cu.dd<-10?(cu.m2_ch20>10?'跌深＋正2融資20日增>10%':cu.m2_ch20<-10?'跌深＋正2融資20日減>10%':'跌深＋正2融資持平'):null;
       $('chipStats').innerHTML=`<div>正 2 融資金額（估）<b>${fmt(cu.m2_val_e,1)} 億</b><span style="color:var(--text-3)">${cu.date}</span></div>`+
         `<div>近一年百分位<b>${fmt(cu.m2_pct,0)}</b><span style="color:var(--text-3)">${bn[bk(cu.m2_pct)]||''}</span></div>`+
-        `<div>近 20 日變化<b class="${cls(cu.m2_ch20)}">${sgn(cu.m2_ch20,1)}%</b><span style="color:var(--text-3)">${cu.m2_ch20>10?'槓桿加碼':cu.m2_ch20<-10?'槓桿出清':'持平'}</span></div>`;
+        `<div>近 20 日變化<b class="${cls(cu.m2_ch20)}">${sgn(cu.m2_ch20,1)}%</b><span style="color:var(--text-3)">${cu.m2_ch20>10?'槓桿加碼':cu.m2_ch20<-10?'槓桿出清':'持平'}</span></div>`+
+        (()=>{ const H=CH.lev2_holders; if(!H||!H.people.length) return ''; const n=H.people.length, p=H.people[n-1], q=n>1?H.people[n-2]:null;
+          return `<div>正 2 受益人數<b>${fmt(p,0)}</b><span style="color:var(--text-3)">${H.dates[n-1]}${q?`；週變化 ${sgn((p/q-1)*100,1)}%`:''}（2026/12 起每週累積，資料夠了再回測）</span></div>`; })();
       const s=L(cChip,C('--s4'),{lineWidth:2}); s.setData(line(R.hist.dates,R.hist.mval)); chipS.push(s);
       $('lgChip').innerHTML=''; legend($('lgChip'),cChip,[{name:'正 2（00631L）融資金額（億，張數×股價估算）',color:C('--s4'),series:s,d:1}]); cChip.timeScale().fitContent();
       const A=R.all, row=(k,o,lab,hl)=>`<tr${hl?' style="background:var(--surface-2)"':''}><td style="text-align:left">${hl?'▶ ':''}${lab}</td><td class="${cls(o.ret20)}">${sgn(o.ret20,1)}%</td><td>${fmt(o.p_drop5_20,0)}%</td><td class="${cls(o.ret60)}">${sgn(o.ret60,1)}%</td><td class="${cls(o.ret120)}">${sgn(o.ret120,1)}%</td><td style="color:var(--text-3)">${o.n_ep}</td></tr>`;
