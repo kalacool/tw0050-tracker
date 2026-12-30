@@ -10,6 +10,11 @@ crons = ["* 1-5 * * MON-FRI"]
 
 [vars]
 SYMBOLS = "0050"
+# 到價提醒（只看 0050），改成 "" 就是關掉該條件
+ALERT_DROP_PCT = "3"      # 盤中最低比昨收跌幾 % 以上
+ALERT_LIMIT = "85"        # 掛單價，碰到就提醒
+ALERT_FLOOR = "82.05"     # 前低，跌破就提醒
+# TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID 用 wrangler secret put 設定，不要寫在這裡
 # 部署好網頁後，建議改成你的 GitHub Pages 網址，例如 "https://你的帳號.github.io"
 ALLOWED_ORIGIN = "https://kalacool.github.io"
 
