@@ -6,6 +6,9 @@
  *
  * 排程（wrangler.toml 的 crons）：盤中每分鐘取樣 4 次（0/15/30/45 秒），合成一根分 K 存進 KV。
  * 所以就算沒人開網頁，分時線也是完整的。
+ *
+ * 到價提醒：同一個排程每分鐘檢查一次，碰到條件就推 Telegram，每個條件一天最多一次。
+ *   POST /alert-test            送一則測試訊息（標頭 Authorization: Bearer <bot token>）
  */
 
 const MIS = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp";
@@ -100,6 +103,54 @@ function mergeSamples(bars, samples) {
   return bars.sort((a, b) => a.t.localeCompare(b.t));
 }
 
+// ---------- 到價提醒（Telegram） ----------
+// 條件寫在 wrangler.toml 的 [vars]，留空字串就是關掉。
+function alertHits(env, q) {
+  // 用證交所給的「今日最低」判斷，兩次取樣之間的瞬間低點也不會漏
+  if (q.low == null) return [];
+  const hits = [];
+  const drop = Number(env.ALERT_DROP_PCT), limit = Number(env.ALERT_LIMIT), floor = Number(env.ALERT_FLOOR);
+  if (drop > 0 && q.prevClose) {
+    const pct = (q.low / q.prevClose - 1) * 100;
+    if (pct <= -drop + 1e-9) hits.push({ id: "drop", text: `盤中最低比昨收跌 ${(-pct).toFixed(2)}%（門檻 ${drop}%）` });
+  }
+  if (limit > 0 && q.low <= limit) hits.push({ id: `limit:${limit}`, text: `碰到掛單價 ${limit}，請確認有沒有成交` });
+  if (floor > 0 && q.low < floor) hits.push({ id: `floor:${floor}`, text: `跌破前低 ${floor}，大方向要重新評估` });
+  return hits;
+}
+
+async function sendTelegram(env, text) {
+  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }),
+  });
+  if (!r.ok) throw new Error(`Telegram ${r.status}`);
+}
+
+const firedMem = new Map(); // KV 讀取可能有快取延遲，同一個 isolate 內再記一份，避免重複推播
+async function checkAlerts(env, q) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
+  if (q.date !== taipeiNow().ymd) return; // 休市日 MIS 會回上一個交易日的資料
+  const hits = alertHits(env, q);
+  if (!hits.length) return;
+  const key = `alerts:${q.symbol}:${q.date}`;
+  const fired = new Set([...((await env.BARS.get(key, "json")) || []), ...(firedMem.get(key) || [])]);
+  const fresh = hits.filter((h) => !fired.has(h.id));
+  if (!fresh.length) return;
+  const sign = q.changePct > 0 ? "+" : "";
+  const now = q.price == null ? "" : `現價 ${q.price.toFixed(2)}（${sign}${(q.changePct ?? 0).toFixed(2)}%），`;
+  await sendTelegram(env, [
+    `${q.symbol} 到價提醒 ${q.time.slice(0, 5)}`,
+    ...fresh.map((h) => `• ${h.text}`),
+    `${now}今日最低 ${q.low.toFixed(2)}`,
+  ].join("\n"));
+  // 送成功才記錄；失敗的話下一分鐘會再試
+  fresh.forEach((h) => fired.add(h.id));
+  firedMem.set(key, fired);
+  await env.BARS.put(key, JSON.stringify([...fired]), { expirationTtl: 60 * 60 * 24 * 3 });
+}
+
 async function sampleMinute(env, symbol) {
   const samples = [];
   for (let i = 0; i < SAMPLES_PER_MINUTE; i++) {
@@ -107,6 +158,10 @@ async function sampleMinute(env, symbol) {
     if (i < SAMPLES_PER_MINUTE - 1) await new Promise((r) => setTimeout(r, 14000));
   }
   if (!samples.length) return;
+  if (symbol === DEFAULT_SYMBOL) {
+    // 提醒出錯不能影響分 K
+    try { await checkAlerts(env, samples[samples.length - 1]); } catch (e) { console.log("alert fail", e.message); }
+  }
   const ymd = samples[samples.length - 1].date;
   const key = barsKey(symbol, ymd);
   // 免費方案每天只有 1,000 次寫入：沒變就不寫，latest 一天只寫一次
@@ -139,6 +194,13 @@ export default {
     const url = new URL(req.url);
     const symbol = (url.searchParams.get("symbol") || DEFAULT_SYMBOL).replace(/[^0-9A-Za-z]/g, "").slice(0, 8);
     try {
+      if (url.pathname === "/alert-test") {
+        if (req.method !== "POST" || !env.TELEGRAM_BOT_TOKEN ||
+            req.headers.get("Authorization") !== `Bearer ${env.TELEGRAM_BOT_TOKEN}`) return cors(env, { error: "unauthorized" }, 401);
+        const q = await getQuote(DEFAULT_SYMBOL);
+        await sendTelegram(env, `0050 到價提醒測試成功，現價 ${q.price}`);
+        return cors(env, { ok: true });
+      }
       if (url.pathname === "/quote") {
         const q = await getQuote(symbol);
         return cors(env, { ...q, session: inSession(taipeiNow()) });
